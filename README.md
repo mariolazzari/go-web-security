@@ -282,6 +282,26 @@ Expiration isn't enough. You and your users need to be able to revoke access whe
 
 This is where stateful sessions shine. A server can revoke a session by invalidating its record. A self-contained stateless token can't be individually revoked. That problem can be mitigated (but not eliminated) by short token lifetimes and refresh tokens that can be revoked.
 
-```go
+#### Password reset
 
-```
+We all forget passwords. So, as developers, we have no choice but to offer password recovery. But with that come some pretty big risks.
+
+Instead of authenticating with their password (because they presumably forgot it), the user proves control of something else: in most cases, their email inbox. So, now their email address is just as viable an attack vector as the password itself!
+
+##### How Password Resets Work
+
+- The user requests a password reset.
+- The server generates a random token, puts it in a link and (usually) emails it to the user.
+- The user opens the link, and the server validates the token.
+- The user sets new password for the account.
+
+##### Where's the Danger?
+
+Most reset vulnerabilities come from several predictable mistakes:
+
+- Tokens that are guessable
+- Tokens that never expire
+- Tokens that can be reused
+- Tokens not tied to a specific user
+
+Tokens leaked through logs, analytics, browser history, or referrer headers
