@@ -305,3 +305,90 @@ Most reset vulnerabilities come from several predictable mistakes:
 - Tokens not tied to a specific user
 
 Tokens leaked through logs, analytics, browser history, or referrer headers
+
+### Broken Password Reset Flow
+
+A password reset flow can do everything right – use strong, short-lived, single-use tokens – and still leak account information. If the reset request tells a user: _No account found for that email address_.
+
+#### Neutral Responses
+
+Password reset request pages should return the same public status and message whether or not the email exists: _If an account exists for that email, we'll send a reset link shortly_.
+
+### OAuth 2.0
+
+OAuth 2.0 lets users grant your app limited access to another service without sharing their password with your app.
+It's delegated authorization: a user allows your app to act on their behalf.
+
+#### OAuth Is Not Authentication
+
+An OAuth access token tells a resource server:
+
+"This app is allowed to access these resources on behalf of this user."
+
+An access token isn't a standardized identity assertion for logging the user into your app. It can be used as part of a larger authentication system, but it requires additional work. For standardized identity verification, you can use OpenID Connect (OIDC), an identity layer built on OAuth 2.0.
+
+#### OAuth Roles
+
+- Resource owner: The user granting access
+- Client: Your application
+- Authorization server: Authenticates the user, obtains authorization, and issues tokens
+- Resource server: The API that accepts access tokens and protects the user's data
+
+#### The Authorization Code Flow
+
+- Your app creates a one-time state value bound to the browser transaction and a PKCE verifier and challenge.
+- Your app redirects the browser to the authorization server with the requested scopes, state, and PKCE challenge.
+- The user authenticates with the authorization server and approves the requested access.
+- The authorization server redirects the browser back to your registered callback URI with a short-lived authorization code and the state value.
+- Your app verifies that state matches the browser transaction, then exchanges the code and PKCE verifier for an access token from the authorization server.
+- Your app uses the access token to call the resource server.
+
+#### Scopes
+
+Scopes define what access you're requesting, for example:
+
+- read:user
+- email
+- repo
+
+Request the minimum scopes required. Overbroad scopes increase the blast radius if a token is stolen.
+
+#### Token Types
+
+There are two main types of tokens in OAuth 2.0: access tokens and refresh tokens:
+
+- Access tokens: Are typically short-lived and authorize direct calls to a resource server.
+- Refresh tokens: Are typically longer-lived and are used to obtain new access tokens without requiring the user to re-authenticate.
+
+### SAML and OIDC
+
+Enterprise systems often need single sign-on (SSO): a way for users to authenticate once with an identity provider (IdP) and access multiple applications.
+
+SAML 2.0 and OpenID Connect (OIDC) support SSO through federated identity. Your app relies on the IdP to authenticate the user, then validates a protocol message from it.
+
+#### SAML vs. OIDC
+
+SAML is widely used for legacy enterprise SSO. It uses XML documents called assertions to tell your app, the service provider, what the IdP verified about the user.
+
+OIDC is an identity layer built on OAuth 2.0. Its ID tokens are JWTs, and the protocol fits naturally into web, mobile, and API architectures that already use OAuth.
+
+Both solve the same SSO problem with different message formats, flows, and validation rules.
+
+##### How They Work
+
+SAML flow:
+
+- The user visits your app.
+- Your app redirects the user to the IdP.
+- The user logs in with the IdP.
+- The IdP returns a SAML response through the browser to your app's assertion consumer service (its SAML callback endpoint).
+- Your app validates the response and assertion before creating a local session.
+
+OIDC flow:
+
+- The user visits your app.
+- Your app generates a fresh nonce (a one-time random value), saves it for this login attempt, and redirects the user to the IdP with that nonce, state, and a PKCE challenge.
+- The user logs in with the IdP.
+- The IdP redirects back with an authorization code.
+- Your app verifies the callback and exchanges the code for tokens, including an ID token containing that nonce.
+- Your app validates the ID token before creating a local session, checking that its nonce matches the value saved for this login. If the nonce is missing or different, your app rejects the token.
