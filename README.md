@@ -392,3 +392,47 @@ OIDC flow:
 - The IdP redirects back with an authorization code.
 - Your app verifies the callback and exchanges the code for tokens, including an ID token containing that nonce.
 - Your app validates the ID token before creating a local session, checking that its nonce matches the value saved for this login. If the nonce is missing or different, your app rejects the token.
+
+### API Keys
+
+API keys are often used to authenticate programmatic requests. They're not user sessions or OAuth tokens: they're often long-lived bearer credentials, which makes them very dangerous if leaked.
+
+#### Common Ways API Keys Leak
+
+Hard-coded in source repositories
+
+- Logged during debugging
+- Stored in frontend JavaScript
+- Pasted into Slack messages
+- Committed in .env files
+
+#### Generating Secure Keys
+
+Keys must be cryptographically random and long enough to resist guessing. Thirty-two random bytes (256 bits) is a strong default.
+
+```go
+keyBytes := make([]byte, 32)
+if _, err := rand.Read(keyBytes); err != nil {
+  return "", err
+}
+apiKey := hex.EncodeToString(keyBytes)
+```
+
+#### Secure Storage
+
+If your service only needs to verify incoming keys, store a hash of each high-entropy key rather than the plaintext. Go's crypto/sha256 package can produce that fixed-length digest:
+
+```go
+func hashAPIKey(apiKey string) string {
+  digest := sha256.Sum256([]byte(apiKey))
+  return hex.EncodeToString(digest[:])
+}
+```
+
+#### Key Rotation
+
+Rotate keys:
+
+- Immediately after suspected compromise
+- When the client or owner no longer needs access
+- Before expiration or on the schedule required by your risk policy
