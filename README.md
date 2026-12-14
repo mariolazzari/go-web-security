@@ -436,3 +436,20 @@ Rotate keys:
 - Immediately after suspected compromise
 - When the client or owner no longer needs access
 - Before expiration or on the schedule required by your risk policy
+
+### Reauthentication
+
+Not all actions deserve the same level of trust. Viewing your profile? Low risk. Changing your password? High risk.
+
+Reauthentication asks a logged-in user for fresh proof of identity again before they perform a particularly sensitive action. Step-up authentication goes further by raising the session's assurance level, like requiring an additional or stronger factor.
+
+Someone with a stolen session cookie may be able to access the account, but they should not be able to change its email address without also knowing the current password.
+
+#### When to Reauthenticate
+
+Good candidates for reauth/step-up auth include:
+
+- Changing passwords, email, or MFA settings
+- Transferring money or updating payment methods
+- Resetting MFA or generating recovery codes
+- Responding to unusual device or location signals
