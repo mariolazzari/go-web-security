@@ -453,3 +453,31 @@ Good candidates for reauth/step-up auth include:
 - Transferring money or updating payment methods
 - Resetting MFA or generating recovery codes
 - Responding to unusual device or location signals
+
+## Multi-Factor
+
+### Multi-Factor authentication
+
+A stolen password shouldn't be enough to take over an account. If a password is your only barrier, an attacker who nabs it is in.
+
+Multi-factor authentication (MFA) requires proof from two or more distinct factor types:
+
+- Something you know: A password or PIN
+- Something you have: A device containing an authenticator secret, like a phone or security key
+- Something you are: A biometric characteristic, like a fingerprint or face
+
+A password plus a PIN... is still weak. Both are "something you know." We need to mix factor types. A physical security key is a good second factor for a password because it's "something you have." A fingerprint or face can activate an authenticator, but a biometric characteristic isn't an authenticator by itself.
+
+### TOTP
+
+TOTP (Time-Based One-Time Password) generates short-lived codes from a shared secret and the current time. The codes are usually six digits and rotate on a 30-second time step.
+
+Its appeal is low friction: it works offline in an authenticator app and doesn't require a separate hardware security key.
+
+#### How TOTP Works
+
+TOTP is built on a unique shared secret known to both the server and the user's authenticator. Both sides independently compute the expected code for the current time step. Here's some pseudocode. Assume that sharedSecret is stored on the server and in the user's authenticator app, and userSuppliedCode is the code the user entered during login:
+
+### Hardware Tokens
+
+A hardware token is a physical authenticator that proves possession of a secret stored on the device. Some display one-time codes. FIDO security keys instead connect to a computer or phone and use public-key cryptography to sign a challenge.
