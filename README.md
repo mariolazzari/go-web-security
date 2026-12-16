@@ -481,3 +481,15 @@ TOTP is built on a unique shared secret known to both the server and the user's 
 ### Hardware Tokens
 
 A hardware token is a physical authenticator that proves possession of a secret stored on the device. Some display one-time codes. FIDO security keys instead connect to a computer or phone and use public-key cryptography to sign a challenge.
+
+### Passkeys
+
+A passkey is a FIDO credential (similar to a good hardware key) designed to outright replace a password. Instead of being on a physically separate device, it typically lives directly on the user's phone or computer.
+
+### Account Recovery
+
+Strong MFA doesn't do much good if an attacker can bypass it through an easier recovery path. Account recovery restores control after a user loses the authenticators needed to sign in, and it has to answer a tough question:
+
+How do we restore access without making it easy for attackers to exploit the recovery process?
+
+Email recovery is not automatically insecure. A strong, short-lived recovery code sent to a previously verified address can be appropriate in some cases. But an email-only bypass can be too weak for a high-risk account.
