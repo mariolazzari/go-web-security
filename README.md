@@ -493,3 +493,13 @@ Strong MFA doesn't do much good if an attacker can bypass it through an easier r
 How do we restore access without making it easy for attackers to exploit the recovery process?
 
 Email recovery is not automatically insecure. A strong, short-lived recovery code sent to a previously verified address can be appropriate in some cases. But an email-only bypass can be too weak for a high-risk account.
+
+## Authorization
+
+### Principle of Least Privilege
+
+In web security, you're gonna hear about the principle of least privilege all the time. In basic terms:
+
+Give users and systems only the access they need and nothing more.
+
+Every permission is a potential liability. Over-privileged accounts can turn small mistakes into major breaches.
