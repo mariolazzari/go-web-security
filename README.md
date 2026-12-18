@@ -503,3 +503,13 @@ In web security, you're gonna hear about the principle of least privilege all th
 Give users and systems only the access they need and nothing more.
 
 Every permission is a potential liability. Over-privileged accounts can turn small mistakes into major breaches.
+
+### Preventing Broken Access Control
+
+Authentication answers the question, "Who are you?" Authorization answers "What are you allowed to do?"
+
+Broken access control happens when the server forgets to ask that second question. It's usually a careless mistake, not some clever Linux-kernel exploit:
+
+- A route checks that you're logged in, but not what you can access.
+- A route trusts a role specified by the client.
+- A route uses an ID provided in the URL, but never verifies the user owns that resource.

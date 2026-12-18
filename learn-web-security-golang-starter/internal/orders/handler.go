@@ -72,7 +72,9 @@ func (handler *Handler) Detail(responseWriter http.ResponseWriter, request *http
 		handler.internalError(responseWriter, request, err)
 		return
 	}
-	if !found {
+	// Treat "not found" and "belongs to another user" identically so we don't
+	// leak the existence of other users' order IDs.
+	if !found || order.UserID != current.User.ID {
 		handler.orderNotFound(responseWriter)
 		return
 	}
