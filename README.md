@@ -513,3 +513,28 @@ Broken access control happens when the server forgets to ask that second questio
 - A route checks that you're logged in, but not what you can access.
 - A route trusts a role specified by the client.
 - A route uses an ID provided in the URL, but never verifies the user owns that resource.
+
+### Don't Trust the Client
+
+The browser belongs to the user. Anything it sends to your server can be inspected, changed, omitted, or downright fabricated.
+That includes values your own HTML generated! A hidden input is absent from the visible page, but it still appears in the document and any submitted requests:
+
+```html
+<input name="discountCents" type="hidden" value="0" />
+```
+
+An attacker can change 0 to 4497 before submitting the form or send a hand-crafted request without using the form at all. Hidden means not displayed; it does not mean trusted.
+
+### Access Control Models
+
+Once an application has more than a few protected routes, repeated and inconsistent authorization checks become hard to keep track of. An access control model gives those checks a consistent structure.
+
+#### Role-Based Access Control
+
+Role-Based Access Control (RBAC) assigns permissions to roles, then roles to users. For example, you may have roles like:
+
+- developer for API access but no financial data
+- accountant for financial-only access
+- owner for complete ownership of all resources
+
+Instead of hard-coding 14 different if/else permission checks into every route, you can write a shared helper that accepts the current user and the allowed roles, then rejects the request if the user's role isn't allowed.
