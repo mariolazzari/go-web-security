@@ -538,3 +538,20 @@ Role-Based Access Control (RBAC) assigns permissions to roles, then roles to use
 - owner for complete ownership of all resources
 
 Instead of hard-coding 14 different if/else permission checks into every route, you can write a shared helper that accepts the current user and the allowed roles, then rejects the request if the user's role isn't allowed.
+
+### Attribute-Based Access Control
+
+Attribute-Based Access Control (ABAC) makes authorization decisions by evaluating facts about a request:
+
+- Subject attributes, like the authenticated user's ID or department
+- Resource attributes, like a review's owner or an order's status
+- Action attributes, like whether the request reads, updates, or deletes data
+- Environment attributes, like the time, network, or device
+
+### RBAC vs. ABAC
+
+Choosing an access control model isn't about one being better than the other. It's about which trusted facts a policy needs.
+
+Role-Based Access Control (RBAC) asks: What role does this user have?
+
+Attribute-Based Access Control (ABAC) asks: What is true about this user, this resource, this action, and this request?
