@@ -34,7 +34,12 @@ type Handler struct {
 }
 
 func NewHandler(store *Store, accountStore *accounts.Store, renderer *templates.Renderer, logger *logging.Logger) *Handler {
-	return &Handler{store: store, accountStore: accountStore, renderer: renderer, logger: logger}
+	return &Handler{
+		store:        store,
+		accountStore: accountStore,
+		renderer:     renderer,
+		logger:       logger,
+	}
 }
 
 func (handler *Handler) Create(responseWriter http.ResponseWriter, request *http.Request) {
@@ -42,32 +47,38 @@ func (handler *Handler) Create(responseWriter http.ResponseWriter, request *http
 	if !ok || !handler.verifyCSRF(responseWriter, request, current.Session.CSRFToken) {
 		return
 	}
+
 	productID, validProductID := httpx.ParseSafeInteger(request.PathValue("id"))
 	productExists, err := handler.store.ActiveProductExists(request.Context(), productID)
 	if err != nil {
 		handler.internalError(responseWriter, request, err)
 		return
 	}
+
 	if !validProductID || !productExists {
 		handler.errorPage(responseWriter, http.StatusNotFound, "Product Not Found", "We couldn't find that product.")
 		return
 	}
+
 	ratingValue, ratingErr := httpx.FormValue(request, "rating")
 	bodyValue, bodyErr := httpx.FormValue(request, "body")
 	if ratingErr != nil || bodyErr != nil {
 		handler.invalidRequest(responseWriter)
 		return
 	}
+
 	rating, validRating := parseRating(ratingValue)
 	body, validBody := parseBody(bodyValue)
 	if !validRating || !validBody {
 		handler.errorPage(responseWriter, http.StatusBadRequest, "Invalid Review", "Enter a rating and review text.")
 		return
 	}
+
 	if err := handler.store.Create(request.Context(), current.User.ID, productID, rating, body); err != nil {
 		handler.internalError(responseWriter, request, err)
 		return
 	}
+
 	http.Redirect(responseWriter, request, "/products/"+strconv.FormatInt(productID, 10), http.StatusFound)
 }
 
@@ -76,17 +87,20 @@ func (handler *Handler) List(responseWriter http.ResponseWriter, request *http.R
 	if !ok {
 		return
 	}
+
 	userReviews, err := handler.store.ListForUser(request.Context(), current.User.ID)
 	if err != nil {
 		handler.internalError(responseWriter, request, err)
 		return
 	}
+
 	view := listPageView{
 		Title:       "Your Reviews",
 		DisplayName: current.User.DisplayName,
 		Reviews:     userReviews,
 		HasReviews:  len(userReviews) > 0,
 	}
+
 	if err := handler.renderer.Render(responseWriter, http.StatusOK, "account-reviews", view); err != nil {
 		handler.internalError(responseWriter, request, err)
 	}
@@ -97,10 +111,12 @@ func (handler *Handler) Edit(responseWriter http.ResponseWriter, request *http.R
 	if !ok {
 		return
 	}
-	review, found := handler.requireReview(responseWriter, request)
+
+	review, found := handler.requireOwned(responseWriter, request, current.User.ID)
 	if !found {
 		return
 	}
+
 	if err := handler.renderForm(responseWriter, http.StatusOK, current, review, ""); err != nil {
 		handler.internalError(responseWriter, request, err)
 	}
@@ -111,16 +127,19 @@ func (handler *Handler) Update(responseWriter http.ResponseWriter, request *http
 	if !ok || !handler.verifyCSRF(responseWriter, request, current.Session.CSRFToken) {
 		return
 	}
-	review, found := handler.requireReview(responseWriter, request)
+
+	review, found := handler.requireOwned(responseWriter, request, current.User.ID)
 	if !found {
 		return
 	}
+
 	ratingValue, ratingErr := httpx.FormValue(request, "rating")
 	bodyValue, bodyErr := httpx.FormValue(request, "body")
 	if ratingErr != nil || bodyErr != nil {
 		handler.invalidRequest(responseWriter)
 		return
 	}
+
 	rating, validRating := parseRating(ratingValue)
 	body, validBody := parseBody(bodyValue)
 	if !validRating || !validBody {
@@ -130,15 +149,18 @@ func (handler *Handler) Update(responseWriter http.ResponseWriter, request *http
 		} else {
 			review.Body = ""
 		}
+
 		if err := handler.renderForm(responseWriter, http.StatusBadRequest, current, review, "Invalid review."); err != nil {
 			handler.internalError(responseWriter, request, err)
 		}
 		return
 	}
+
 	if err := handler.store.Update(request.Context(), review.ID, rating, body); err != nil {
 		handler.internalError(responseWriter, request, err)
 		return
 	}
+
 	http.Redirect(responseWriter, request, "/account/reviews", http.StatusFound)
 }
 
@@ -147,32 +169,38 @@ func (handler *Handler) Delete(responseWriter http.ResponseWriter, request *http
 	if !ok || !handler.verifyCSRF(responseWriter, request, current.Session.CSRFToken) {
 		return
 	}
-	review, found := handler.requireReview(responseWriter, request)
+
+	review, found := handler.requireOwned(responseWriter, request, current.User.ID)
 	if !found {
 		return
 	}
+
 	if err := handler.store.Delete(request.Context(), review.ID); err != nil {
 		handler.internalError(responseWriter, request, err)
 		return
 	}
+
 	http.Redirect(responseWriter, request, "/account/reviews", http.StatusFound)
 }
 
-func (handler *Handler) requireReview(responseWriter http.ResponseWriter, request *http.Request) (Review, bool) {
+func (handler *Handler) requireOwned(responseWriter http.ResponseWriter, request *http.Request, userID int64) (Review, bool) {
 	reviewID, valid := httpx.ParseSafeInteger(request.PathValue("id"))
 	if !valid {
 		handler.reviewNotFound(responseWriter)
 		return Review{}, false
 	}
+
 	review, found, err := handler.store.FindByID(request.Context(), reviewID)
 	if err != nil {
 		handler.internalError(responseWriter, request, err)
 		return Review{}, false
 	}
-	if !found {
+
+	if !found || review.UserID != userID {
 		handler.reviewNotFound(responseWriter)
 		return Review{}, false
 	}
+
 	return review, true
 }
 
@@ -201,9 +229,11 @@ func (handler *Handler) verifyCSRF(responseWriter http.ResponseWriter, request *
 		handler.invalidRequest(responseWriter)
 		return false
 	}
+
 	if sessions.CSRFTokensMatch(expectedToken, actualToken) {
 		return true
 	}
+
 	handler.errorPage(responseWriter, http.StatusForbidden, "Forbidden", "Your request could not be verified.")
 	return false
 }
@@ -223,7 +253,12 @@ func (handler *Handler) errorPage(responseWriter http.ResponseWriter, statusCode
 }
 
 func (handler *Handler) internalError(responseWriter http.ResponseWriter, request *http.Request, err error) {
-	_ = handler.logger.Event("unhandled_error", map[string]any{"method": request.Method, "path": request.URL.Path, "message": err.Error()})
+	_ = handler.logger.Event("unhandled_error", map[string]any{
+		"method":  request.Method,
+		"path":    request.URL.Path,
+		"message": err.Error(),
+	})
+
 	handler.errorPage(responseWriter, http.StatusInternalServerError, "Unhandled Error", err.Error())
 }
 
