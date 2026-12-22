@@ -513,3 +513,45 @@ Broken access control happens when the server forgets to ask that second questio
 - A route checks that you're logged in, but not what you can access.
 - A route trusts a role specified by the client.
 - A route uses an ID provided in the URL, but never verifies the user owns that resource.
+
+## Injection
+
+### SQL Injection
+
+Injection refers to a category of vulnerabilities where untrusted input is treated as instructions.
+
+Instead of being handled as ordinary data, user input gets executed by a database, shell, or template engine. Injection is a major application-security risk and is A05 in the OWASP Top 10:2025.
+
+The consequences can be ugly. An attacker might read protected data, DROP database tables, or execute arbitrary commands on the server. A single injection bug can compromise an entire application and its data.
+
+```go
+email := request.URL.Query().Get("email")
+query := `
+  SELECT id, email, plan
+  FROM customers
+  WHERE email = '` + email + `'`
+rows, err := database.QueryContext(request.Context(), query)
+```
+
+### Fixing SQL Injection
+
+The best defense against SQL injection is to parameterize every untrusted value. A parameterized query sends SQL text and values to the database separately:
+
+```go
+rows, err := database.QueryContext(
+    ctx,
+    "SELECT id, name FROM products WHERE name LIKE ? LIMIT ?",
+    "%"+query+"%",
+    maxResults,
+)
+```
+
+### Injection Beyond SQL
+
+While SQL injection is the most famous kind of injection attack, it's far from the only kind. Anywhere that code is built dynamically from user input is a potential injection target:
+
+- Shell commands: building a shell command from untrusted input with exec.Command("sh", "-c", ...)
+- Template engines: evaluating user input as template source or expressions
+- Search filters and expressions: query languages that accept user-defined operators
+
+Any input that should be data, but can be interpreted as instructions is an injection risk.
