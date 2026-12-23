@@ -555,3 +555,95 @@ While SQL injection is the most famous kind of injection attack, it's far from t
 - Search filters and expressions: query languages that accept user-defined operators
 
 Any input that should be data, but can be interpreted as instructions is an injection risk.
+
+### Safe Validation and Sanitization
+
+User input is untrusted. I know we've been over this... sorry to beat a dead horse... but it's worth repeating.
+
+### Validation vs. Sanitization
+
+Two key practices here are validation and sanitization, and they solve different problems.
+
+- Validation asks: is this input allowed? It usually happens at the application boundary, when input first arrives. Invalid requests get rejected immediately.
+- Sanitization deliberately transforms input according to a defined content policy. For example, a rich-text sanitizer might remove tags and attributes the application doesn't support.
+
+Sanitization is different from context-specific escaping or encoding. HTML escaping, shell argument handling, and similar defenses belong deeper in the logic where the application knows how the value is being used. Validation usually happens earlier, and complements those defenses; it does not replace them.
+
+#### Validate, Then Reject
+
+For most user-provided data, the safest pattern is explicit validation followed by a hard reject on failure.
+
+Imagine a user registration endpoint that accepts a username, limited to 20 alphanumeric characters. The endpoint could "sanitize" the input by dropping any invalid characters and applying a length cap:
+
+```go
+var invalidUsernameCharacters = regexp.MustCompile(`[^a-zA-Z0-9]`)
+
+cleanedName := invalidUsernameCharacters.ReplaceAllString(username, "")
+if len(cleanedName) > 20 {
+  cleanedName = cleanedName[:20]
+}
+```
+
+But that doesn't make much sense... the user's input has been silently changed! You're going to create them a username they didn't type in?!? Bad. In this case, it would be simpler and safer to simply return an error on misshapen input:
+
+```go
+var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9]{3,20}$`)
+
+func isValidUsername(input string) bool {
+  return usernamePattern.MatchString(input)
+}
+
+username := request.FormValue("username")
+if !isValidUsername(username) {
+  http.Error(responseWriter, "Invalid username", http.StatusBadRequest)
+  return
+}
+```
+
+### When to Sanitize
+
+Of course, there are times when sanitization makes sense. For example, you might want to remove trailing and leading whitespace from the username input silently, as most users expect that behavior. But you still should have a validation step that rejects invalid ones.
+
+For example, you might use it when:
+
+- Sanitizing rich text fields (comments, posts) that allow a limited set of formatting options like bold and italics
+- Removing unsupported control characters from text that will be stored or processed
+- Escaping characters that won't render correctly in your chosen output format (e.g., replacing \n with <br> in HTML)
+
+#### Sanitize to a Policy
+
+Here's a "create comment" handler that validates input, sanitizes it to a small allowlist of HTML tags, and saves it:
+
+```go
+content := request.FormValue("content")
+if utf8.RuneCountInString(content) > 280 {
+  http.Error(responseWriter, "Invalid content", http.StatusBadRequest)
+  return
+}
+
+sanitizedContent := richTextPolicy.Sanitize(content)
+if strings.TrimSpace(sanitizedContent) == "" {
+  http.Error(responseWriter, "Empty content", http.StatusBadRequest)
+  return
+}
+
+saveComment(sanitizedContent) // Error handling omitted for brevity.
+responseWriter.WriteHeader(http.StatusCreated)
+```
+
+### Unsafe Archive Extraction
+
+A ZIP archive is not a single document. It's a container whose entries each have a name like july/invoice.pdf. Extracting the archive means trusting those names enough to turn them into new file paths on your server.
+
+... and that's dangerous when the archive came from a user.
+
+#### Path Traversal
+
+Imagine an invoice-processing service that extracts .zip archives of monthly invoices into a data/monthly-invoices directory on the server. A naïve extractor might join that directory with every entry name:
+
+```go
+for _, entry := range archive.File {
+    destination := filepath.Join(extractionDirectory, entry.Name)
+    // Write the entry to the destination dir
+}
+```
