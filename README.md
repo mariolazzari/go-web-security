@@ -647,3 +647,27 @@ for _, entry := range archive.File {
     // Write the entry to the destination dir
 }
 ```
+
+### Safe Archive Extraction
+
+The fix for our file-path problems is to validate each entry name after resolving its destination path. We can use the relative path of the destination, starting from a trusted extraction root, to make sure it doesn't escape:
+
+```go
+relativePath, err := filepath.Rel(root, destination)
+if err != nil ||
+    relativePath == "." ||
+    relativePath == ".." ||
+    strings.HasPrefix(relativePath, ".."+string(filepath.Separator)) {
+    return errors.New("archive entry escapes the extraction directory")
+}
+```
+
+In Go, [filepath.Rel](https://pkg.go.dev/path/filepath#Rel) describes how to reach a destination from a given root. Since we want to accept only destinations that fall under the extraction directory, we reject paths that meet any of these conditions:
+
+- The path is ., so the destination is the root itself (bad).
+- The path is .., so the destination is the parent directory of the root (bad).
+- The path starts with .. plus the platform's filepath.Separator, so the destination is outside the root (bad).
+
+### LLM Prompt Injection
+
+LLM prompt injection exploits the blurry line between trusted system instructions and untrusted user input.

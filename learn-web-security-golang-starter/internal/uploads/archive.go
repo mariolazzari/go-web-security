@@ -55,6 +55,7 @@ func ExtractTaxDocumentArchive(encryptionKeyring Keyring, contents []byte, extra
 	if len(archiveReader.File) > maxArchiveEntries {
 		return ExtractedTaxDocumentArchive{}, &ArchiveImportError{Message: fmt.Sprintf("Archive contains more than %d entries.", maxArchiveEntries), StatusCode: 413}
 	}
+
 	var uncompressedBytes uint64
 	for _, entry := range archiveReader.File {
 		if entry.UncompressedSize64 > uint64(maxArchiveUncompressedBytes) || uncompressedBytes > uint64(maxArchiveUncompressedBytes)-entry.UncompressedSize64 {
@@ -66,34 +67,70 @@ func ExtractTaxDocumentArchive(encryptionKeyring Keyring, contents []byte, extra
 	identifier := uuid.NewV4()
 	importDirectory := filepath.Join(extractionDirectory, identifier.String())
 	plannedEntries := make([]plannedArchiveEntry, 0, len(archiveReader.File))
+
 	for _, entry := range archiveReader.File {
+		// Calculate destination EARLY so it can be used in validation checks
 		entryDestination := filepath.Join(importDirectory, entry.Name)
+
+		// 1. Reject absolute paths
+		if filepath.IsAbs(entry.Name) {
+			return ExtractedTaxDocumentArchive{}, &ArchiveImportError{Message: fmt.Sprintf("security: entry name is an absolute path: %s", entry.Name), StatusCode: 400}
+		}
+
+		// 2. Reject paths containing backslashes (prevents Windows path traversal tricks on Unix systems)
+		if strings.Contains(entry.Name, "\\") {
+			return ExtractedTaxDocumentArchive{}, &ArchiveImportError{Message: fmt.Sprintf("security: entry name contains a backslash: %s", entry.Name), StatusCode: 400}
+		}
+
+		// 3. Reject paths that resolve outside the import directory
+		if !isInsideDirectory(importDirectory, entryDestination) {
+			return ExtractedTaxDocumentArchive{}, &ArchiveImportError{Message: fmt.Sprintf("security: entry destination is outside the import directory: %s", entryDestination), StatusCode: 400}
+		}
+
+		// 4. Reject symlinks
+		if entry.Mode()&os.ModeSymlink != 0 {
+			return ExtractedTaxDocumentArchive{}, &ArchiveImportError{Message: fmt.Sprintf("security: symlinks are not allowed: %s", entry.Name), StatusCode: 400}
+		}
+
+		// All security checks passed, proceed with normal processing
 		if isIgnoredArchiveEntry(entry.Name) {
 			continue
 		}
+
 		if strings.HasSuffix(entry.Name, "/") {
 			plannedEntries = append(plannedEntries, plannedArchiveEntry{directory: true, destination: entryDestination})
 			continue
 		}
+
 		entryContents, err := readArchiveEntry(entry)
 		if err != nil {
 			return ExtractedTaxDocumentArchive{}, &ArchiveImportError{Message: "Choose a valid ZIP archive.", StatusCode: 400}
 		}
+
 		contentType := mime.TypeByExtension(filepath.Ext(entry.Name))
 		if contentType == "" {
 			contentType = "application/octet-stream"
 		}
+
 		storedContents, encrypted, err := encryptDocument(entryContents, encryptionKeyring)
 		if err != nil {
 			return ExtractedTaxDocumentArchive{}, err
 		}
+
 		storagePath := entryDestination
 		if encrypted {
 			storagePath += ".enc"
 		}
+
 		plannedEntries = append(plannedEntries, plannedArchiveEntry{
-			destination: storagePath, contents: storedContents, encrypted: encrypted,
-			document: ExtractedTaxDocument{OriginalName: entry.Name, StoragePath: storagePath, ContentType: contentType},
+			destination: storagePath,
+			contents:    storedContents,
+			encrypted:   encrypted,
+			document: ExtractedTaxDocument{
+				OriginalName: entry.Name,
+				StoragePath:  storagePath,
+				ContentType:  contentType,
+			},
 		})
 	}
 
@@ -103,12 +140,15 @@ func ExtractTaxDocumentArchive(encryptionKeyring Keyring, contents []byte, extra
 			archive.Documents = append(archive.Documents, entry.document)
 		}
 	}
+
 	if len(archive.Documents) == 0 {
 		return archive, nil
 	}
+
 	if err := os.MkdirAll(importDirectory, 0o755); err != nil {
 		return ExtractedTaxDocumentArchive{}, fmt.Errorf("create archive import directory: %w", err)
 	}
+
 	for _, entry := range plannedEntries {
 		if entry.directory {
 			if err := os.MkdirAll(entry.destination, 0o755); err != nil {
@@ -116,21 +156,26 @@ func ExtractTaxDocumentArchive(encryptionKeyring Keyring, contents []byte, extra
 			}
 			continue
 		}
+
 		if err := os.MkdirAll(filepath.Dir(entry.destination), 0o755); err != nil {
 			return discardArchiveAfterWriteFailure(archive, err)
 		}
+
 		fileMode := os.FileMode(0o644)
 		fileFlags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
 		if entry.encrypted {
 			fileMode = 0o600
 			fileFlags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
 		}
+
 		file, err := os.OpenFile(entry.destination, fileFlags, fileMode)
 		if err != nil {
 			return discardArchiveAfterWriteFailure(archive, err)
 		}
+
 		_, writeErr := file.WriteString(entry.contents)
 		closeErr := file.Close()
+
 		if writeErr != nil {
 			return discardArchiveAfterWriteFailure(archive, writeErr)
 		}
@@ -138,9 +183,9 @@ func ExtractTaxDocumentArchive(encryptionKeyring Keyring, contents []byte, extra
 			return discardArchiveAfterWriteFailure(archive, closeErr)
 		}
 	}
+
 	return archive, nil
 }
-
 func isIgnoredArchiveEntry(entryName string) bool {
 	if entryName == "__MACOSX" || strings.HasPrefix(entryName, "__MACOSX/") {
 		return true
@@ -186,4 +231,29 @@ func discardArchiveAfterWriteFailure(archive ExtractedTaxDocumentArchive, err er
 		return ExtractedTaxDocumentArchive{}, errors.Join(err, discardErr)
 	}
 	return ExtractedTaxDocumentArchive{}, err
+}
+
+// isInsideDirectory checks if candidatePath is strictly inside the trusted directory.
+// It rejects errors, the root itself, its parent, and any paths that resolve outside the root.
+func isInsideDirectory(directory, candidatePath string) bool {
+	// Calculate the relative path from the trusted directory to the candidate.
+	// filepath.Rel automatically cleans the path, resolving any "../" or "./" tricks.
+	rel, err := filepath.Rel(directory, candidatePath)
+	if err != nil {
+		// Reject errors (e.g., if paths are on different volumes on Windows)
+		return false
+	}
+
+	// Reject the root itself
+	if rel == "." {
+		return false
+	}
+
+	// Reject its parent and any paths outside the root.
+	// filepath.Rel will prefix escapes with ".." followed by the OS-specific separator.
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+
+	return true
 }
