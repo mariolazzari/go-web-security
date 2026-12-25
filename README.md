@@ -671,3 +671,15 @@ In Go, [filepath.Rel](https://pkg.go.dev/path/filepath#Rel) describes how to rea
 ### LLM Prompt Injection
 
 LLM prompt injection exploits the blurry line between trusted system instructions and untrusted user input.
+
+### Limiting Tool Calls
+
+Message roles are a good idea, but they do not outright prevent prompt injection. The only sure-fire way to eliminate risk is to design the system on the assumption that the model may follow malicious instructions, and then limit the damage it can do.
+
+### Narrow Tool Interfaces
+
+Limiting which tools a model can call still isn't enough. You should also narrow the interface of each tool.
+
+### File Upload Security
+
+File uploads accept large amounts of user-controlled data in formats that may later be parsed, served, or executed. A safe upload boundary cannot trust the filename or content type supplied by the client.
