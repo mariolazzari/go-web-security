@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -247,4 +248,80 @@ func boolToInt64(value bool) int64 {
 		return 1
 	}
 	return 0
+}
+
+func requireTrustedOrigin(appOrigin string, renderer *templates.Renderer) middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
+			if request.Method != http.MethodPost {
+				next.ServeHTTP(responseWriter, request)
+				return
+			}
+
+			source := request.Header.Get("Origin")
+			isOrigin := source != ""
+
+			if !isOrigin {
+				source = request.Header.Get("Referer")
+			}
+
+			if !isTrustedRequestSource(source, appOrigin, isOrigin) {
+				if err := httpx.RespondWithErrorPage(
+					responseWriter,
+					renderer,
+					http.StatusForbidden,
+					"Forbidden",
+					"This request was rejected because its origin could not be verified.",
+				); err != nil {
+					http.Error(
+						responseWriter,
+						http.StatusText(http.StatusForbidden),
+						http.StatusForbidden,
+					)
+				}
+				return
+			}
+
+			next.ServeHTTP(responseWriter, request)
+		})
+	}
+}
+
+func isTrustedRequestSource(source string, appOrigin string, isOrigin bool) bool {
+	sourceURL, err := url.Parse(source)
+	if err != nil {
+		return false
+	}
+
+	expectedURL, err := url.Parse(appOrigin)
+	if err != nil {
+		return false
+	}
+
+	if !validHTTPURL(expectedURL) || !validHTTPURL(sourceURL) {
+		return false
+	}
+
+	if (expectedURL.Path != "" && expectedURL.Path != "/") ||
+		expectedURL.RawQuery != "" ||
+		expectedURL.Fragment != "" {
+		return false
+	}
+
+	if isOrigin && (sourceURL.Path != "" ||
+		sourceURL.RawQuery != "" ||
+		sourceURL.Fragment != "") {
+		return false
+	}
+
+	return strings.EqualFold(sourceURL.Scheme, expectedURL.Scheme) &&
+		strings.EqualFold(sourceURL.Host, expectedURL.Host)
+}
+
+func validHTTPURL(parsedURL *url.URL) bool {
+	return parsedURL != nil &&
+		(parsedURL.Scheme == "http" || parsedURL.Scheme == "https") &&
+		parsedURL.Host != "" &&
+		parsedURL.User == nil &&
+		parsedURL.Opaque == ""
 }

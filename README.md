@@ -710,3 +710,36 @@ Go's html/template package performs contextual escaping. It tracks where a value
   const displayName = {{.DisplayName}};
 </script>
 ```
+
+### Cross-Site Request Forgery (CSRF)
+
+Cross-Site Request Forgery (CSRF) happens when a browser is tricked into making a request the user didn't intend, using credentials the browser automatically includes.
+
+Unlike XSS, CSRF does not require code execution in the target application. An attacker only needs a state-changing endpoint that trusts a session cookie:
+
+```html
+<form action="https://bank.example.com/transfers" method="post">
+  <input type="hidden" name="recipient" value="attacker" />
+  <input type="hidden" name="amount" value="500" />
+  <button>Claim 500 free gems</button>
+</form>
+```
+
+CSRF Tokens
+A CSRF token proves that a state-changing request includes a secret issued by the application, not just a cookie the browser attached automatically.
+
+The synchronizer token pattern stores a random token in the user's server-side session. Generate it with crypto/rand when the session is created:
+
+```go
+tokenBytes := make([]byte, 32)
+if _, err := rand.Read(tokenBytes); err != nil {
+    return err
+}
+csrfToken := base64.RawURLEncoding.EncodeToString(tokenBytes)
+```
+
+Render that token in each protected form:
+
+```html
+<input type="hidden" name="csrfToken" value="{{.CSRFToken}}" />
+```

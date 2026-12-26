@@ -215,7 +215,11 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 		}
 	})
 
-	dynamicHandler := permissiveCORS(dynamicMux)
+	dynamicHandler := applyMiddleware(
+		dynamicMux,
+		requireTrustedOrigin(options.AppOrigin, renderer),
+		permissiveCORS,
+	)
 
 	mainMux := http.NewServeMux()
 	mainMux.HandleFunc("GET /health", func(responseWriter http.ResponseWriter, _ *http.Request) {
