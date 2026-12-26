@@ -683,3 +683,30 @@ Limiting which tools a model can call still isn't enough. You should also narrow
 ### File Upload Security
 
 File uploads accept large amounts of user-controlled data in formats that may later be parsed, served, or executed. A safe upload boundary cannot trust the filename or content type supplied by the client.
+
+## Cross-Site Scripting (XSS)
+
+Cross-Site Scripting (XSS) happens when user-controlled input becomes executable code in a browser. Instead of being treated as text, the input becomes part of the page and runs with that page's access.
+
+Go's html/template package escapes ordinary strings for their HTML context. Bearly Secure bypasses that protection by marking each stored review as trusted HTML:
+
+```go
+view := reviewView{
+    Review:   review,
+    BodyHTML: template.HTML(review.Body),
+}
+```
+
+HttpOnly at least takes one common XSS goal off the table because it prevents JavaScript from reading a cookie through document.cookie. Of course, that doesn't stop the injected script from reading page data or making authenticated same-origin requests as the victim.
+
+### Fix Cross-Site Scripting
+
+Go's html/template package performs contextual escaping. It tracks where a value appears and encodes an ordinary string for that context:
+
+```go
+<p>{{.ReviewBody}}</p>
+<a href="{{.ProfileURL}}">Profile</a>
+<script>
+  const displayName = {{.DisplayName}};
+</script>
+```
