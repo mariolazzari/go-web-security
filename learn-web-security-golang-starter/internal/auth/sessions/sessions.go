@@ -18,7 +18,6 @@ func Current(request *http.Request, accountStore *accounts.Store) (accounts.Curr
 	if err != nil {
 		return accounts.CurrentSession{}, false, nil
 	}
-
 	return accountStore.CurrentSession(request.Context(), cookie.Value)
 }
 
@@ -31,22 +30,18 @@ func RequireWithReturnTo(responseWriter http.ResponseWriter, request *http.Reque
 	if err != nil || found {
 		return currentSession, found, err
 	}
-
 	loginPath := "/login"
 	if returnTo != "" {
 		loginPath += "?" + url.Values{"returnTo": {returnTo}}.Encode()
 	}
-
 	http.Redirect(responseWriter, request, loginPath, http.StatusFound)
 	return accounts.CurrentSession{}, false, nil
 }
 
-func CSRFTokensMatch(token, expectedToken string) bool {
-	if len(token) != len(expectedToken) {
-		return false
-	}
-
-	return subtle.ConstantTimeCompare([]byte(token), []byte(expectedToken)) == 1
+func CSRFTokensMatch(expected, actual string) bool {
+	expectedBytes := []byte(expected)
+	actualBytes := []byte(actual)
+	return len(expectedBytes) == len(actualBytes) && subtle.ConstantTimeCompare(expectedBytes, actualBytes) == 1
 }
 
 func HasRecentAuthentication(current accounts.CurrentSession, now time.Time) bool {
@@ -54,9 +49,7 @@ func HasRecentAuthentication(current accounts.CurrentSession, now time.Time) boo
 	if err != nil {
 		return false
 	}
-
-	return !authenticatedAt.After(now) &&
-		!authenticatedAt.Before(now.Add(-recentAuthenticationWindow))
+	return !authenticatedAt.After(now) && !authenticatedAt.Before(now.Add(-recentAuthenticationWindow))
 }
 
 func SetCookie(responseWriter http.ResponseWriter, session accounts.Session) {

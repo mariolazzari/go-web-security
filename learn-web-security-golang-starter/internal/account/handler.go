@@ -62,13 +62,11 @@ func (handler *Handler) Page(responseWriter http.ResponseWriter, request *http.R
 	if !ok {
 		return
 	}
-
-	handler.logger.Event("account_accessed", map[string]any{
+	_ = handler.logger.Event("account_accessed", map[string]any{
 		"userId":    current.User.ID,
 		"email":     current.User.Email,
-		"expiresAt": current.Session.ExpiresAt,
+		"expiresAt": formatTimestamp(current.Session.ExpiresAt),
 	})
-
 	if err := handler.renderPage(responseWriter, http.StatusOK, current, ""); err != nil {
 		handler.internalError(responseWriter, request, err)
 	}
@@ -79,18 +77,16 @@ func (handler *Handler) UpdateEmail(responseWriter http.ResponseWriter, request 
 	if !ok || !handler.verifyCSRF(responseWriter, request, current.Session.CSRFToken) {
 		return
 	}
-
 	currentPassword, passwordErr := httpx.FormValue(request, "currentPassword")
-	if passwordErr != nil || currentPassword == "" || !passwords.Verify(currentPassword, current.User.PasswordHash) {
+	email, emailErr := httpx.FormValue(request, "email")
+	if passwordErr != nil || emailErr != nil {
+		handler.errorPage(responseWriter, http.StatusBadRequest, "Invalid Request", "The submitted form is invalid.")
+		return
+	}
+	if currentPassword == "" || !passwords.Verify(currentPassword, current.User.PasswordHash) {
 		if err := handler.renderPage(responseWriter, http.StatusForbidden, current, "Re-enter your current password to change your email."); err != nil {
 			handler.internalError(responseWriter, request, err)
 		}
-		return
-	}
-
-	email, emailErr := httpx.FormValue(request, "email")
-	if emailErr != nil {
-		handler.errorPage(responseWriter, http.StatusBadRequest, "Invalid Request", "The submitted form is invalid.")
 		return
 	}
 	email = accounts.NormalizeEmail(email)

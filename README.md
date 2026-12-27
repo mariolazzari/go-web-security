@@ -1006,3 +1006,89 @@ func recoverPanics(next http.Handler) http.Handler {
 Logs are great for observability, but they shouldn't be treated like a vault. They often outlive the requests that produced them, get copied into third-party tools and backups, and are readable by more people than the production database.
 
 Of course, you should always do your best to keep logs private, but you should also avoid putting secrets in logs in the first place.
+
+## Managing Secrets
+
+### Managing Secrets
+
+A secret is any value that grants access, signs data, or proves identity. If an attacker steals one, they don't need to break in... they can just use the credential. Common secrets include:
+
+- API keys
+- Database credentials
+- OAuth client secrets
+- Session and JSON Web Token signing keys
+- Webhook signing secrets
+
+### Injecting Secrets at Runtime
+
+Apps need secrets at runtime, but those secrets shouldn't live in source code. A common approach is to inject them through environment variables.
+
+Centralizing required configuration gives every secret the same validation behavior:
+
+```go
+func requireEnvironmentVariable(environment map[string]string, name string) (string, error) {
+    value := environment[name]
+    if value == "" {
+        return "", fmt.Errorf("missing required environment variable: %s", name)
+    }
+    return value, nil
+}
+```
+
+### Protecting Secrets
+
+Moving a secret out of source code is only the first step. Local files that contain injected secrets also need to stay out of version control.
+
+As a general rule, environment files should be ignored:
+
+```sh
+.env*
+!.env.example
+```
+
+A committed .env.example conventionally documents the expected names with dummy values:
+
+```sh
+APP_ORIGIN=http://localhost:3030
+PAWPAL_API_KEY=replace_with_your_pawpal_api_key
+```
+
+Developers can copy that template to .env and supply their own local values. In Go, a package such as godotenv can read the file during startup. Load .env first and then overlay the process environment so an explicitly injected value takes precedence.
+
+```sh
+openssl rand -hex 32
+```
+
+### Build Artifacts and Deployment Hygiene
+
+A production container should contain what the app needs to run and not much else. Extra tools and files increase image size and give an attacker more to work with.
+
+This Dockerfile builds and runs a Go app in one image:
+
+```dockerfile
+FROM golang:1.27.0-alpine
+
+WORKDIR /app
+COPY . .
+RUN go build -o server ./cmd/server
+CMD ["./server"]
+```
+
+Build Artifacts and Deployment Hygiene
+A production container should contain what the app needs to run and not much else. Extra tools and files increase image size and give an attacker more to work with.
+
+This Dockerfile builds and runs a Go app in one image:
+
+```dockerfile
+FROM golang:1.27.0-alpine
+
+WORKDIR /app
+COPY . .
+RUN go build -o server ./cmd/server
+CMD ["./server"]
+```
+
+It copies the entire build context and leaves the compiler, module cache, and source code in the production image. A multi-stage build can compile the binaries separately and copy only runtime artifacts into a smaller final stage:
+
+- RUN CGO_ENABLED=0 go build -trimpath -o /out/server ./cmd/server: The build stage compiles the Go binary and puts in /out/server
+- COPY --from=build /out/server ./server: The runtime stage copies the binary from the build stage to the runtime stage.

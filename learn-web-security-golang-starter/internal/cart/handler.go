@@ -2,6 +2,7 @@ package cart
 
 import (
 	"net/http"
+	"regexp"
 	"strconv"
 
 	"github.com/bootdotdev/learn-web-security/internal/accounts"
@@ -10,6 +11,8 @@ import (
 	"github.com/bootdotdev/learn-web-security/internal/logging"
 	"github.com/bootdotdev/learn-web-security/internal/templates"
 )
+
+var cartQuantityPattern = regexp.MustCompile(`^(0|[1-9]\d?)$`)
 
 type itemView struct {
 	Item
@@ -186,24 +189,9 @@ func makeItemViews(items []Item) []itemView {
 }
 
 func parseQuantity(value string, minimum int64) (int64, bool) {
-	if value == "0" {
-		quantity := int64(0)
-		return quantity, quantity >= minimum && quantity <= MaximumQuantity
-	}
-	if len(value) < 1 || len(value) > 2 {
-		return 0, false
-	}
-	for i := 0; i < len(value); i++ {
-		if value[i] < '0' || value[i] > '9' {
-			return 0, false
-		}
-	}
-	if value[0] == '0' {
+	if !cartQuantityPattern.MatchString(value) {
 		return 0, false
 	}
 	quantity, err := strconv.ParseInt(value, 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	return quantity, quantity >= minimum && quantity <= MaximumQuantity
+	return quantity, err == nil && quantity >= minimum && quantity <= MaximumQuantity
 }

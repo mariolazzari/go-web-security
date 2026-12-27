@@ -171,7 +171,6 @@ func (handler *Handler) CompleteLogin(responseWriter http.ResponseWriter, reques
 	}
 	sessionData := challenge.SessionData
 	sessionData.UserID = user.WebAuthnID()
-
 	credential, err := handler.webauthn.ValidateLogin(user, sessionData, parsedResponse)
 	if err != nil {
 		_ = handler.logger.Event("passkey_login_failed", map[string]any{"credentialId": credentialID, "error": err.Error()})

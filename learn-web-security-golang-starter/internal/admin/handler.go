@@ -123,7 +123,6 @@ func (handler *Handler) EditProduct(responseWriter http.ResponseWriter, request 
 	if !ok {
 		return
 	}
-
 	product, found := handler.requireProduct(responseWriter, request)
 	if !found {
 		return
@@ -136,7 +135,6 @@ func (handler *Handler) UpdateProduct(responseWriter http.ResponseWriter, reques
 	if !ok {
 		return
 	}
-
 	product, found := handler.requireProduct(responseWriter, request)
 	if !found {
 		return

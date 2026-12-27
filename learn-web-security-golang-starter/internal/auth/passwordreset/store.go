@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/bootdotdev/learn-web-security/internal/database/dbgen"
@@ -27,20 +28,20 @@ type Store struct {
 	database *sql.DB
 	queries  *dbgen.Queries
 	now      func() time.Time
+	random   io.Reader
 }
 
 func NewStore(database *sql.DB) *Store {
-	return &Store{database: database, queries: dbgen.New(database), now: time.Now}
+	return &Store{database: database, queries: dbgen.New(database), now: time.Now, random: rand.Reader}
 }
 
 func (store *Store) Create(ctx context.Context, userID int64) (Token, error) {
-	now := store.now().UTC()
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
+	tokenBytes := make([]byte, 32)
+	if _, err := io.ReadFull(store.random, tokenBytes); err != nil {
 		return Token{}, fmt.Errorf("generate password reset token: %w", err)
 	}
-	value := hex.EncodeToString(raw)
-	expiresAt := now.Add(tokenTTL)
+	value := hex.EncodeToString(tokenBytes)
+	expiresAt := store.now().UTC().Add(tokenTTL)
 	if err := store.queries.CreatePasswordResetToken(ctx, dbgen.CreatePasswordResetTokenParams{
 		UserID:    userID,
 		TokenHash: hashToken(value),
@@ -126,8 +127,8 @@ func (store *Store) ResetPassword(ctx context.Context, value, passwordHash strin
 }
 
 func hashToken(value string) string {
-	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:])
+	tokenHash := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(tokenHash[:])
 }
 
 func formatTimestamp(timestamp time.Time) string {

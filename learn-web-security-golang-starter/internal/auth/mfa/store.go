@@ -133,19 +133,16 @@ func (store *Store) VerifyAndConsume(ctx context.Context, userID int64, code, se
 	if !verifyAt(code, secret, now) {
 		return false, nil
 	}
-	step := now.Unix() / totpPeriodSeconds
-	result, err := store.queries.ConsumeTOTPStep(ctx, dbgen.ConsumeTOTPStepParams{
-		TimeStep: &step,
-		UserID:   userID,
-	})
+	timeStep := now.Unix() / totpPeriodSeconds
+	result, err := store.queries.ConsumeTOTPStep(ctx, dbgen.ConsumeTOTPStepParams{TimeStep: &timeStep, UserID: userID})
 	if err != nil {
-		return false, fmt.Errorf("consume TOTP step: %w", err)
+		return false, fmt.Errorf("consume TOTP time step: %w", err)
 	}
-	affected, err := result.RowsAffected()
+	rowsAffected, err := result.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("check consumed TOTP step: %w", err)
+		return false, fmt.Errorf("count consumed TOTP time steps: %w", err)
 	}
-	return affected == 1, nil
+	return rowsAffected == 1, nil
 }
 
 func (store *Store) ConfirmEnrollment(ctx context.Context, userID int64) ([]string, error) {
@@ -301,11 +298,11 @@ func (store *Store) ConsumeBackupCode(ctx context.Context, userID int64, code st
 	if err != nil {
 		return false, fmt.Errorf("consume TOTP backup code: %w", err)
 	}
-	affected, err := result.RowsAffected()
+	rowsAffected, err := result.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("check consumed TOTP backup code: %w", err)
+		return false, fmt.Errorf("count consumed TOTP backup codes: %w", err)
 	}
-	return affected == 1, nil
+	return rowsAffected == 1, nil
 }
 
 func (store *Store) CountRecentRecoveryFailures(ctx context.Context, email string) (int64, error) {
