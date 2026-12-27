@@ -790,3 +790,37 @@ if _, err := rand.Read(nonceBytes); err != nil {
 }
 nonce := base64.StdEncoding.EncodeToString(nonceBytes)
 ```
+
+### Sandboxing iframe Elements
+
+An iframe embeds another webpage inside the current page. Third-party widgets, ads, maps, and videos often use iframes, but an unrestricted iframe can give the embedded page waaaay more browser capabilities than it actually needs.
+
+The HTML sandbox attribute removes capabilities from one embedded document:
+
+```html
+<iframe src="/shipping-widget.html" sandbox="allow-scripts"></iframe>
+```
+
+If the sandbox is empty, all restrictions are applied by default. Alternatively, you can grant back specific capabilities with space-separated keywords, for example:
+
+- allow-scripts lets the framed page run JavaScript.
+- allow-same-origin preserves the framed page's real origin, which may restore access to its cookies and local storage. If the frame and parent are same-origin, it also lets their scripts access each other's documents.
+- allow-forms lets the framed page submit forms.
+- allow-popups lets the framed page open new windows.
+
+### Clickjacking
+
+Clickjacking tricks a user into clicking on a real application that has been disguised (or hidden) inside an attacker's page.
+
+The attacker might place a sensitive page underneath a fake button:
+
+```html
+<button>Claim free gems</button>
+
+<iframe
+  src="https://bank.example.com/confirm-transfer"
+  style="opacity: 0; position: absolute; top: 0; left: 0;"
+></iframe>
+```
+
+If the victim is signed in to bank.example.com, the framed page loads with their bank session. The attacker doesn't need to read the page, they just need to bait the victim into clicking on the fake button and triggering the real page's action.

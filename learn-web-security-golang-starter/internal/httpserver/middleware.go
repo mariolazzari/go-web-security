@@ -78,10 +78,12 @@ func contentSecurityPolicy(next http.Handler) http.Handler {
 				"style-src 'self'; "+
 				"img-src 'self' data:; "+
 				"frame-src 'self'; "+
+				"frame-ancestors 'self'; "+
 				"object-src 'none'; "+
 				"base-uri 'self'; "+
 				"form-action 'self'",
 		)
+		responseWriter.Header().Set("X-Frame-Options", "SAMEORIGIN")
 
 		next.ServeHTTP(responseWriter, request)
 	})
