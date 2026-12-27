@@ -1,7 +1,6 @@
 package api
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/bootdotdev/learn-web-security/internal/accounts"
@@ -56,11 +55,10 @@ func (handler *Handler) AccountOrders(responseWriter http.ResponseWriter, reques
 }
 
 func (handler *Handler) Order(responseWriter http.ResponseWriter, request *http.Request) {
-	session, ok := handler.requireAuthentication(responseWriter, request)
+	current, ok := handler.requireAuthentication(responseWriter, request)
 	if !ok {
 		return
 	}
-
 	orderID, valid := httpx.ParseSafeInteger(request.PathValue("id"))
 	if !valid {
 		httpx.RespondWithJSON(responseWriter, http.StatusNotFound, map[string]string{"error": "Order not found"})
@@ -71,7 +69,7 @@ func (handler *Handler) Order(responseWriter http.ResponseWriter, request *http.
 		handler.internalError(responseWriter, request, err)
 		return
 	}
-	if !found || order.UserID != session.User.ID {
+	if !found || order.UserID != current.User.ID {
 		httpx.RespondWithJSON(responseWriter, http.StatusNotFound, map[string]string{"error": "Order not found"})
 		return
 	}
@@ -93,46 +91,41 @@ func (handler *Handler) Products(responseWriter http.ResponseWriter, request *ht
 		handler.internalError(responseWriter, request, err)
 		return
 	}
+	responseWriter.Header().Set("Access-Control-Allow-Origin", "*")
 	httpx.RespondWithJSON(responseWriter, http.StatusOK, map[string]any{"products": products})
 }
 
-func (handler *Handler) WarehouseOrders(responseWriter http.ResponseWriter, request *http.Request) {
-	apiKey := request.Header.Get("X-API-Key")
-	if apiKey == "" {
-		httpx.RespondWithError(responseWriter, http.StatusUnauthorized, "key is missing or invalid.")
-		return
-	}
+func (handler *Handler) ProductPreflight(responseWriter http.ResponseWriter, _ *http.Request) {
+	responseWriter.Header().Set("Access-Control-Allow-Origin", "*")
+	responseWriter.Header().Set("Access-Control-Allow-Methods", http.MethodGet)
+	responseWriter.WriteHeader(http.StatusNoContent)
+}
 
-	key, ok, err := handler.apiStore.FindKey(request.Context(), apiKey)
+func (handler *Handler) WarehouseOrders(responseWriter http.ResponseWriter, request *http.Request) {
+	apiKey, found, err := handler.apiStore.FindKey(request.Context(), request.Header.Get("X-API-Key"))
 	if err != nil {
 		handler.internalError(responseWriter, request, err)
 		return
 	}
-	if !ok {
-		httpx.RespondWithError(responseWriter, http.StatusUnauthorized, "key is missing or invalid.")
+	if !found {
+		httpx.RespondWithJSON(responseWriter, http.StatusUnauthorized, map[string]string{"error": "Invalid API key"})
 		return
 	}
-	if key.Scope != "orders:read" {
-		httpx.RespondWithError(responseWriter, http.StatusForbidden, fmt.Sprintf("key is missing the %q", "orders:read"))
+	if apiKey.Scope != "orders:read" {
+		httpx.RespondWithJSON(responseWriter, http.StatusForbidden, map[string]string{"error": "API key scope is not allowed"})
 		return
 	}
-
 	orders, err := handler.orderStore.ListAll(request.Context())
 	if err != nil {
 		handler.internalError(responseWriter, request, err)
 		return
 	}
-
 	responses := make([]integrationOrderResponse, 0, len(orders))
 	for _, order := range orders {
 		responses = append(responses, integrationOrderResponse{
-			ID:         order.ID,
-			Status:     order.Status,
-			TotalCents: order.TotalCents,
-			CreatedAt:  order.CreatedAt,
+			ID: order.ID, Status: order.Status, TotalCents: order.TotalCents, CreatedAt: order.CreatedAt,
 		})
 	}
-
 	httpx.RespondWithJSON(responseWriter, http.StatusOK, map[string]any{
 		"integration": "Warehouse Fulfillment Integration",
 		"orders":      responses,
