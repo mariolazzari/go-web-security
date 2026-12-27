@@ -884,3 +884,125 @@ The existing CSP, nonce, framing, referrer, and nosniff policies need to remain 
 - Cross-Origin-Resource-Policy: same-origin prevents other origins from loading the application's resources by default.
 - Origin-Agent-Cluster: ?1 requests origin-keyed browser isolation.
 - Legacy defensive headers disable DNS prefetching, browser download opening, cross-domain policy files, and obsolete XSS filtering.
+
+## Data leaks
+
+### Data leaks
+
+An endpoint can pass every authorization check and still reveal more data than it should. Imagine an online bookstore that sends its full inventory records to every shopper:
+
+```go
+func booksHandler(responseWriter http.ResponseWriter, request *http.Request) {
+    books, err := store.ListAllBooks(request.Context())
+    if err != nil {
+        http.Error(responseWriter, "Something went wrong", http.StatusInternalServerError)
+        return
+    }
+    _ = json.NewEncoder(responseWriter).Encode(map[string]any{"books": books})
+}
+```
+
+### Explicit Response Shapes
+
+You should explicitly control what crosses the server-to-client boundary! A typed response shape gives you a stable public contract that doesn't grow just because the database model does:
+
+```go
+type bookResponse struct {
+    ID     int64  `json:"id"`
+    Title  string `json:"title"`
+    Author string `json:"author"`
+}
+
+func toBookResponse(book Book) bookResponse {
+    return bookResponse{
+        ID:     book.ID,
+        Title:  book.Title,
+        Author: book.Author,
+    }
+}
+```
+
+### Sanitizing Error Messages
+
+Error messages are for developers, but attackers love to read them too. Imagine a ticketing site that returns a failed SQL query and stack trace in the HTTP response anytime the checkout handler crashes. The attacker now knows table names, local file paths, and which library code to probe next.
+
+Even if the error isn't directly exploitable, it gives the attacker a handy little map of the system.
+
+Error leaks usually happen when diagnostic details meant for developers get passed straight into an HTTP response:
+
+```go
+// broken: returns developer diagnostics to the client
+func writeInternalError(responseWriter http.ResponseWriter, err error) {
+    http.Error(responseWriter, err.Error(), http.StatusInternalServerError)
+}
+```
+
+#### Public Responses, Private Diagnostics
+
+The client and your logs cross different trust boundaries. Users need a low-detail failure message and a safe next step. Developers need enough server-side context to debug.
+
+```go
+// fixed: logs the details and returns a generic response
+func writeInternalError(responseWriter http.ResponseWriter, err error) {
+    slog.Error("request failed", "error", err)
+    http.Error(responseWriter, "Something went wrong", http.StatusInternalServerError)
+}
+```
+
+The generic "Something went wrong" response is not about hiding that a failure happened. It's about keeping private diagnostics on the server, where they belong. You can often provide a safe next step, like "Please try again later" or "Contact support if the problem persists," but never include the raw stack trace.
+
+### Sanitizing Error Messages
+
+Error messages are for developers, but attackers love to read them too. Imagine a ticketing site that returns a failed SQL query and stack trace in the HTTP response anytime the checkout handler crashes. The attacker now knows table names, local file paths, and which library code to probe next.
+
+Even if the error isn't directly exploitable, it gives the attacker a handy little map of the system.
+
+Error leaks usually happen when diagnostic details meant for developers get passed straight into an HTTP response:
+
+```go
+// broken: returns developer diagnostics to the client
+func writeInternalError(responseWriter http.ResponseWriter, err error) {
+    http.Error(responseWriter, err.Error(), http.StatusInternalServerError)
+}
+```
+
+#### Public Responses, Private Diagnostics
+
+The client and your logs cross different trust boundaries. Users need a low-detail failure message and a safe next step. Developers need enough server-side context to debug.
+
+```go
+// fixed: logs the details and returns a generic response
+func writeInternalError(responseWriter http.ResponseWriter, err error) {
+    slog.Error("request failed", "error", err)
+    http.Error(responseWriter, "Something went wrong", http.StatusInternalServerError)
+}
+```
+
+The generic "Something went wrong" response is not about hiding that a failure happened. It's about keeping private diagnostics on the server, where they belong. You can often provide a safe next step, like "Please try again later" or "Contact support if the problem persists," but never include the raw stack trace.
+
+### Global Error Handling
+
+A safe error response is useless if one forgotten handler lets a panic escape. In Go, recovery middleware gives you one final boundary between unexpected failures and public responses.
+
+Install a deferred function before calling the next handler. If downstream code panics, recover can capture the value so the middleware can log it and return a generic response:
+
+```go
+func recoverPanics(next http.Handler) http.Handler {
+    return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
+        defer func() {
+            if recovered := recover(); recovered != nil {
+                slog.Error("unhandled panic", "value", recovered)
+                http.Error(responseWriter, "Something went wrong", http.StatusInternalServerError)
+            }
+        }()
+
+        next.ServeHTTP(responseWriter, request)
+    })
+}
+```
+
+### Sanitizing Logs
+
+Logs are great for observability, but they shouldn't be treated like a vault. They often outlive the requests that produced them, get copied into third-party tools and backups, and are readable by more people than the production database.
+
+Of course, you should always do your best to keep logs private, but you should also avoid putting secrets in logs in the first place.
