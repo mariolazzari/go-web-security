@@ -1092,3 +1092,43 @@ It copies the entire build context and leaves the compiler, module cache, and so
 
 - RUN CGO_ENABLED=0 go build -trimpath -o /out/server ./cmd/server: The build stage compiles the Go binary and puts in /out/server
 - COPY --from=build /out/server ./server: The runtime stage copies the binary from the build stage to the runtime stage.
+
+### Limiting Build Context
+
+A .dockerignore file removes files from the build context before Docker sends it to the builder. Ignored local data never becomes available to Dockerfile instructions.
+
+A useful ignore file targets files that are local, generated, sensitive, or irrelevant to production, not source files the build needs:
+
+```dockignore
+.env*
+.git/
+tmp/
+*.log
+data/*.sqlite*
+data/uploads/*
+!data/uploads/sample-document.pdf
+```
+
+The Dockerfile and .dockerignore solve different problems:
+
+- .dockerignore controls what the builder can see.
+- The Dockerfile controls what is copied into each image stage.
+
+### Source Code and Config Leaks
+
+A web server can expose source code and configuration simply because its static-file boundary is too broad. Imagine a Go app that serves the entire working directory:
+
+```go
+fileServer := http.FileServer(http.Dir("."))
+mux.Handle("GET /", fileServer)
+```
+
+That might make /web/public/logo.png available, but it can also expose /go.mod, application source, and other project files.
+Serve a deliberately curated directory instead:
+
+```go
+publicFiles := http.FileServer(http.Dir("web/public"))
+mux.Handle("GET /", publicFiles)
+```
+
+A URL prefix does not narrow the filesystem root by itself. Mounting the first handler under /assets/ would still publish files from .; it would only change the URLs used to reach them.
