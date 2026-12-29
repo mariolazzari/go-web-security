@@ -1468,3 +1468,12 @@ Rate limits cap short-window activity, like "10 requests per minute," while quot
 Modern web apps often trigger expensive work behind the scenes: sending emails, generating PDFs, calling third-party APIs, running AI inference, or processing payments. Quotas put a ceiling on that cost.
 
 Good candidates include email sends, SMS messages, AI completions, image generation, and report exports. They're either expensive per unit or abusable at volume... but usually both.
+
+### DDoS
+
+A Distributed Denial-of-Service (DDoS) attack is much harder to deal with than a regular DoS, because traffic comes from many different sources, often thousands or millions of IP addresses. You can't just block them all, and even if you could, new ones pop up immediately. Typical signals of a DDoS are:
+
+- Sudden traffic from unrelated IPs – no geographic or referral pattern consistent with a real event
+- Repeated hits to the same expensive endpoint – report generation, search, or export endpoints called at high frequency
+- Low session completion – high request rate but almost no follow-through actions
+- Requests that skip normal user flow – hitting authenticated endpoints without a prior login sequence
