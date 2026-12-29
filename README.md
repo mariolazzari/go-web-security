@@ -1218,3 +1218,41 @@ jobs:
       - run: go vet ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
 ```
+
+## Secure transtport
+
+### TLS
+
+TLS, short for Transport Layer Security, protects data while it moves between two network endpoints.
+
+The most common place you'll see TLS is HTTPS – Hypertext Transfer Protocol Secure. The "Secure" part is TLS. If you've used the internet today, you've used TLS, whether you knew it or not.
+
+Without TLS, an attacker who can observe the traffic – on the same Wi-Fi network, at an ISP, or at another network hop – can read login credentials, session cookies, and API responses. They can also tamper with requests and responses. TLS is not optional when sensitive data crosses the network.
+
+### HTTPS
+
+HTTPS carries ordinary HTTP messages through TLS. Paths, headers, and body content are protected between the TLS endpoints. Some connection metadata, like the destination IP and sometimes the hostname, may remain visible.
+
+#### TLS at the Proxy
+
+It's super common for production webapps to sit behind a reverse proxy that terminates TLS before traffic reaches the app server. The proxy owns the public HTTPS policy and forwards requests to the app over a trusted private network.
+
+Caddy can obtain and renew certificates, redirect HTTP to HTTPS, and forward requests with a small configuration:
+
+```sh
+tickets.example.com {
+  header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+  reverse_proxy 127.0.0.1:4000
+}
+```
+
+### Certificates and Trust
+
+Encryption isn't helpful if your encrypted connection is with an attacker! In TLS, an X.509 certificate binds a public key to a domain identity. When a browser connects to wikipedia.org, it checks:
+
+- wikipedia.org appears in the certificate's Subject Alternative Names
+- The certificate is currently within its validity period
+- The certificate chain leads back to a trusted root Certificate Authority (CA)
+- The server proves it controls the matching private key during the TLS handshake
+
+If any check fails, the browser shows a warning or blocks the connection entirely.

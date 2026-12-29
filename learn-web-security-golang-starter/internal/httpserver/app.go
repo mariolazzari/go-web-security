@@ -40,6 +40,7 @@ const (
 type Options struct {
 	AppOrigin               string
 	MaxPublicProductResults int
+	TrustedProxyHops        int
 	MaxRequestBodyBytes     int64
 	MaxUploadBytes          int64
 	PawPalAPIKey            string
