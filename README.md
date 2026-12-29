@@ -1142,3 +1142,37 @@ You could add special-case handler logic that blocks that one filename. But then
 ### Server-Side Request Forgery
 
 Servers can often reach systems that a visitor's browser can't: loopback interfaces, private networks, and cloud infrastructure endpoints. Server-side request forgery (SSRF) happens when an attacker tricks a server into sending a request that borrows that privileged network position.
+
+### Defending Against SSRF
+
+The safest SSRF defense is to avoid arbitrary destinations. If an app needs images from one provider, accept HTTPS URLs for that exact host and reject everything else.
+
+```go
+func allowedURL(rawURL string) (*url.URL, bool) {
+    parsed, err := url.Parse(rawURL)
+    if err != nil || parsed.Scheme != "https" {
+        return nil, false
+    }
+    if parsed.User != nil || parsed.Host != "images.example.com" {
+        return nil, false
+    }
+    return parsed, true
+}
+```
+
+### Open Redirects
+
+An open redirect sends a user to a destination supplied by the requester. Unlike SSRF, the server isn't fetching the destination itself. The app is lending its trusted domain to an attacker-controlled redirect.
+
+Imagine a conference site that carries a returnTo value through login and redirects to it afterward:
+
+```go
+returnTo := request.FormValue("returnTo")
+http.Redirect(responseWriter, request, returnTo, http.StatusFound)
+```
+
+### Risks of Dependencies
+
+Modern apps depend on code their teams didn't write, and each dependency can bring transitive modules, maintainers, release processes, and new code into your security boundary.
+
+A transitive dependency is a module required by one of your dependencies rather than directly by your app. It can be several levels deep.
