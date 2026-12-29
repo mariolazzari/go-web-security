@@ -1176,3 +1176,45 @@ http.Redirect(responseWriter, request, returnTo, http.StatusFound)
 Modern apps depend on code their teams didn't write, and each dependency can bring transitive modules, maintainers, release processes, and new code into your security boundary.
 
 A transitive dependency is a module required by one of your dependencies rather than directly by your app. It can be several levels deep.
+
+### Auditing Dependencies
+
+Go provides separate checks for module integrity, module hygiene, and known vulnerabilities.
+
+```sh
+go mod verify
+go mod tidy -diff
+go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+```
+
+- go mod verify checks that downloaded module content still matches the recorded hashes.
+- go mod tidy -diff reports whether the module files, go.mod and go.sum, need any changes. Running it without -diff would also make those changes.
+- govulncheck compares the application's reachable code with published Go vulnerability data.
+
+### Dependency Maintenance
+
+A security check helps only when it runs regularly and someone responds to its results. Continuous integration can enforce the same Go checks on every push and pull request:
+
+```yaml
+name: Go checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: go test ./...
+      - run: go vet ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
+```
