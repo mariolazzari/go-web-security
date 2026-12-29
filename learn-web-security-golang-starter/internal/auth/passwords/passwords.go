@@ -11,12 +11,12 @@ import (
 )
 
 const (
-	MaxLength         = 128
-	argon2Memory      = 19 * 1024
-	argon2Iterations  = 2
-	argon2Parallelism = 1
-	argon2SaltLength  = 16
-	argon2KeyLength   = 32
+	MaxLength   = 128
+	memoryKiB   = 19 * 1024
+	iterations  = 2
+	parallelism = 1
+	saltLength  = 16
+	keyLength   = 32
 )
 
 func Hash(password string) (string, error) {
@@ -24,25 +24,17 @@ func Hash(password string) (string, error) {
 		return "", fmt.Errorf("password must not exceed %d characters", MaxLength)
 	}
 
-	salt := make([]byte, argon2SaltLength)
+	salt := make([]byte, saltLength)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generate password salt: %w", err)
 	}
-
-	derivedKey := argon2.IDKey(
-		[]byte(password),
-		salt,
-		argon2Iterations,
-		argon2Memory,
-		argon2Parallelism,
-		argon2KeyLength,
-	)
+	derivedKey := argon2.IDKey([]byte(password), salt, iterations, memoryKiB, parallelism, keyLength)
 
 	return encodeArgon2idHash(argon2idHash{
 		version:     argon2.Version,
-		memoryKiB:   argon2Memory,
-		iterations:  argon2Iterations,
-		parallelism: argon2Parallelism,
+		memoryKiB:   memoryKiB,
+		iterations:  iterations,
+		parallelism: parallelism,
 		salt:        salt,
 		derivedKey:  derivedKey,
 	}), nil
@@ -52,31 +44,37 @@ func Verify(password, encodedHash string) bool {
 	if utf8.RuneCountInString(password) > MaxLength {
 		return false
 	}
-
-	// Verify legacy SHA-256 hashes.
-	if expectedHash, ok := decodeLegacyHash(encodedHash); ok {
+	if legacyHash, ok := decodeLegacyHash(encodedHash); ok {
 		candidateHash := sha256.Sum256([]byte(password))
-		return subtle.ConstantTimeCompare(candidateHash[:], expectedHash) == 1
+		return subtle.ConstantTimeCompare(candidateHash[:], legacyHash) == 1
 	}
 
-	// Verify Argon2id hashes.
-	storedHash, ok := parseArgon2idHash(encodedHash)
-	if !ok || storedHash.version != argon2.Version {
+	parsedHash, ok := parseArgon2idHash(encodedHash)
+	if !ok || parsedHash.version != argon2.Version {
 		return false
 	}
-
-	candidateKey := argon2.IDKey(
+	candidateHash := argon2.IDKey(
 		[]byte(password),
-		storedHash.salt,
-		storedHash.iterations,
-		storedHash.memoryKiB,
-		storedHash.parallelism,
-		uint32(len(storedHash.derivedKey)),
+		parsedHash.salt,
+		parsedHash.iterations,
+		parsedHash.memoryKiB,
+		parsedHash.parallelism,
+		uint32(len(parsedHash.derivedKey)),
 	)
-
-	return subtle.ConstantTimeCompare(candidateKey, storedHash.derivedKey) == 1
+	return subtle.ConstantTimeCompare(candidateHash, parsedHash.derivedKey) == 1
 }
 
-func NeedsRehash(string) bool {
-	return false
+func NeedsRehash(encodedHash string) bool {
+	if _, ok := decodeLegacyHash(encodedHash); ok {
+		return true
+	}
+	parsedHash, ok := parseArgon2idHash(encodedHash)
+	if !ok {
+		return false
+	}
+	return parsedHash.memoryKiB != memoryKiB ||
+		parsedHash.iterations != iterations ||
+		parsedHash.parallelism != parallelism ||
+		parsedHash.version != argon2.Version ||
+		len(parsedHash.derivedKey) != keyLength
 }

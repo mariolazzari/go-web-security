@@ -12,12 +12,19 @@ import (
 const redactedValue = "[REDACTED]"
 
 var sensitiveFields = map[string]struct{}{
-	"sessionId":   {},
-	"resetToken":  {},
-	"resetLink":   {},
-	"secret":      {},
-	"adminNotes":  {},
-	"storagePath": {},
+	"sessionId":          {},
+	"resetToken":         {},
+	"resetLink":          {},
+	"secret":             {},
+	"adminNotes":         {},
+	"storagePath":        {},
+	"email":              {},
+	"shippingName":       {},
+	"shippingAddress":    {},
+	"shippingCity":       {},
+	"shippingRegion":     {},
+	"shippingPostalCode": {},
+	"originalName":       {},
 }
 
 type Logger struct {
@@ -30,10 +37,12 @@ func Open(filePath string) (*Logger, error) {
 	if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
 		return nil, fmt.Errorf("create log directory: %w", err)
 	}
+
 	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open application log: %w", err)
 	}
+
 	return &Logger{file: file, now: time.Now}, nil
 }
 
@@ -46,18 +55,22 @@ func (logger *Logger) Event(eventName string, fields map[string]any) error {
 		"timestamp": logger.now().UTC().Format("2006-01-02T15:04:05.000Z"),
 		"event":     eventName,
 	}
+
 	for name, value := range fields {
 		if _, sensitive := sensitiveFields[name]; sensitive {
 			record[name] = redactedValue
 			continue
 		}
+
 		record[name] = value
 	}
 
 	logger.mutex.Lock()
 	defer logger.mutex.Unlock()
+
 	if err := json.NewEncoder(logger.file).Encode(record); err != nil {
 		return fmt.Errorf("write application log: %w", err)
 	}
+
 	return nil
 }

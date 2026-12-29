@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"uuid"
+
+	"github.com/google/uuid"
 )
 
 type Keyring interface {
@@ -23,22 +24,30 @@ func StoreDocument(contents []byte, uploadDirectory string, encryptionKeyring Ke
 	if !valid {
 		return StoredDocument{}, false, nil
 	}
+
 	storedContents, encrypted, err := encryptDocument(contents, encryptionKeyring)
 	if err != nil {
 		return StoredDocument{}, false, err
 	}
+
 	if err := os.MkdirAll(uploadDirectory, 0o755); err != nil {
 		return StoredDocument{}, false, fmt.Errorf("create upload directory: %w", err)
 	}
-	identifier := uuid.NewV4()
+
+	identifier := uuid.New()
 	if encrypted {
 		extension = ".enc"
 	}
+
 	storagePath := filepath.Join(uploadDirectory, identifier.String()+extension)
 	if err := writeDocument(storagePath, storedContents, encrypted); err != nil {
 		return StoredDocument{}, false, err
 	}
-	return StoredDocument{ContentType: contentType, StoragePath: storagePath}, true, nil
+
+	return StoredDocument{
+		ContentType: contentType,
+		StoragePath: storagePath,
+	}, encrypted, nil
 }
 
 func detectDocumentType(contents []byte) (string, string, bool) {
@@ -57,27 +66,41 @@ func detectDocumentType(contents []byte) (string, string, bool) {
 	return "", "", false
 }
 
-func encryptDocument(contents []byte, _ Keyring) (string, bool, error) {
-	return string(contents), false, nil
+func encryptDocument(contents []byte, encryptionKeyring Keyring) (string, bool, error) {
+	storedContents, err := encryptionKeyring.Encrypt(contents)
+	if err != nil {
+		return "", false, fmt.Errorf("encrypt tax document: %w", err)
+	}
+
+	return storedContents, true, nil
 }
 
-func decryptDocument(storedContents string, _ Keyring) ([]byte, error) {
-	return []byte(storedContents), nil
+func decryptDocument(storedContents string, encryptionKeyring Keyring) ([]byte, error) {
+	contents, err := encryptionKeyring.Decrypt(storedContents)
+	if err != nil {
+		return nil, fmt.Errorf("decrypt tax document: %w", err)
+	}
+
+	return contents, nil
 }
 
 func writeDocument(storagePath, storedContents string, encrypted bool) error {
 	fileMode := os.FileMode(0o644)
 	fileFlags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+
 	if encrypted {
 		fileMode = 0o600
 		fileFlags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
 	}
+
 	file, err := os.OpenFile(storagePath, fileFlags, fileMode)
 	if err != nil {
 		return fmt.Errorf("write tax document: %w", err)
 	}
+
 	_, writeErr := file.WriteString(storedContents)
 	closeErr := file.Close()
+
 	if writeErr != nil {
 		_ = RemoveDocument(storagePath)
 		return fmt.Errorf("write tax document: %w", writeErr)
@@ -86,6 +109,7 @@ func writeDocument(storagePath, storedContents string, encrypted bool) error {
 		_ = RemoveDocument(storagePath)
 		return fmt.Errorf("write tax document: %w", closeErr)
 	}
+
 	return nil
 }
 
@@ -94,6 +118,7 @@ func ReadDocument(storagePath string, encryptionKeyring Keyring) ([]byte, error)
 	if err != nil {
 		return nil, fmt.Errorf("read tax document: %w", err)
 	}
+
 	return decryptDocument(string(storedContents), encryptionKeyring)
 }
 
@@ -101,5 +126,6 @@ func RemoveDocument(storagePath string) error {
 	if err := os.Remove(storagePath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove tax document: %w", err)
 	}
+
 	return nil
 }

@@ -1,37 +1,7 @@
-
-# Environment files
-.env
-.env.*
-**/.env
-**/.env.*
-
-# Git
-.git
+.env*
 .git/
-
-# Temporary files
-*.tmp
-*.temp
-*.swp
-*.bak
-*~
 tmp/
-
-# Logs
 *.log
-logs/
-
-# Local databases
-*.db
-*.db-*
-*.sqlite
-*.sqlite-*
-*.sqlite3
-*.sqlite3-*
-
-# Bulk import documents
+data/*.sqlite*
 data/bulk-tax-documents/
-
-# Runtime uploads
-data/uploads/
-!data/uploads/mystery-shack-tax-exemption.pdf
+data/uploads/*

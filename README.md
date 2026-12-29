@@ -1369,3 +1369,26 @@ derivedKey := argon2.IDKey([]byte(password), salt, 2, 19*1024, 1, 32)
 Two people should be allowed to choose the same password, but they should not end up with the same stored hash.
 
 Without a salt, identical passwords produce identical hashes. A database leak would reveal which accounts share a password and let an attacker reuse the same precomputed guesses against every matching row.
+
+### Argon2 Parameters
+
+Using Argon2id is great, but its "cost" parameters determine how expensive each password guess actually is, and you need to get them right:
+
+- Memory cost (m) is the amount of memory used by one hash, measured in KiB.
+- Time cost (t) is the number of passes over that memory.
+- Parallelism (p) is the number of computational lanes.
+
+### Encrypted Files
+
+Imagine a payroll service that stores employee tax documents as ordinary files. If an attacker copies its disk, backup, or storage snapshot, they get every document in plaintext.
+
+If you're storing sensitive documents, encrypt them at rest.
+
+#### Encrypt Before Writing
+
+The safest way to handle the storage sequence is:
+
+- Validate the plaintext file while it is still in memory.
+- Encrypt its bytes with the active key from the keyring.
+- Serialize the key version, nonce, authentication tag, and ciphertext.
+- Write only that serialized encrypted payload to storage.
