@@ -1431,3 +1431,40 @@ Throttling and rate limiting are often used interchangeably... but when we get s
 - Throttling is a shared processing ceiling for an expensive operation
 
 Throttling is useful when expensive work or a fragile downstream system can saturate under traffic spikes. For example, on Boot.dev we generate preview images for profile pages, but if 1000 users all request a new image at the same time, our image service throttles the requests to avoid becoming overwhelmed.
+
+### Queuing Work
+
+A throttle limits how quickly work begins by delaying or rejecting excess requests. A queue accepts work now and holds onto it for later processing.
+
+Throttling is the right answer when the client needs an immediate response, but queuing is usually the better choice when the work can be done asynchronously.
+
+### Resource Limits
+
+Rate limiting controls how often a client can call your API. Resource limits control how much work a single request can demand. For example:
+
+- Request body size – limit the size of incoming JSON or file uploads
+- Processing time – set a maximum time for database queries or third-party API calls
+- Result size – cap the number of items returned in a list or the size of a generated report
+
+### Timeouts
+
+Requests that take too long hold connections open and consume server resources, making DoS attacks much more effective. Go's http.Server exposes separate timeouts for each phase of a connection:
+
+```go
+server := &http.Server{
+	Addr: ":3030",
+	Handler: handler,
+	ReadHeaderTimeout: 10 * time.Second,
+	ReadTimeout: 30 * time.Second,
+	WriteTimeout: 30 * time.Second,
+	IdleTimeout: 120 * time.Second,
+}
+```
+
+### Usage Quotas
+
+Rate limits cap short-window activity, like "10 requests per minute," while quotas cap sustained usage, like "1,000 exports per month." The first protects your server from being overwhelmed right now; the second limits cost and abuse over time.
+
+Modern web apps often trigger expensive work behind the scenes: sending emails, generating PDFs, calling third-party APIs, running AI inference, or processing payments. Quotas put a ceiling on that cost.
+
+Good candidates include email sends, SMS messages, AI completions, image generation, and report exports. They're either expensive per unit or abusable at volume... but usually both.
