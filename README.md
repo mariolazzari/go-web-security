@@ -1343,3 +1343,29 @@ Instead, use a keyring. This isn't as complex as it sounds: start with one key a
 DATA_ENCRYPTION_ACTIVE_VERSION=v1
 DATA_ENCRYPTION_KEY_V1=<64 hex characters>
 ```
+
+### Password KDFs
+
+Passwords should never be stored in plaintext... but even hashing them isn't always enough.
+
+If attackers steal your password hashes, they can test guesses offline on their own hardware with no rate limit. A fast general-purpose hash function like SHA-256 lets them rip through candidates, making SHA-256 a terrible password-storage choice.
+
+#### Make Each Guess Expensive
+
+A password key derivation function is designed to be expensive. For example, Argon2id consumes both CPU time and memory, making large batches of offline guesses much more costly.
+
+Go's golang.org/x/crypto/argon2 package exposes the low-level derivation function. Bearly Secure must generate a random salt and derive the key explicitly:
+
+```go
+salt := make([]byte, 16)
+if _, err := rand.Read(salt); err != nil {
+    return "", err
+}
+derivedKey := argon2.IDKey([]byte(password), salt, 2, 19*1024, 1, 32)
+```
+
+### Salts
+
+Two people should be allowed to choose the same password, but they should not end up with the same stored hash.
+
+Without a salt, identical passwords produce identical hashes. A database leak would reveal which accounts share a password and let an attacker reuse the same precomputed guesses against every matching row.
