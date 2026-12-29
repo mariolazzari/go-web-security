@@ -1392,3 +1392,42 @@ The safest way to handle the storage sequence is:
 - Encrypt its bytes with the active key from the keyring.
 - Serialize the key version, nonce, authentication tag, and ciphertext.
 - Write only that serialized encrypted payload to storage.
+
+## DDoS
+
+### DoS
+
+A Denial-of-Service (DoS) attack isn't like most "hacks"... it has nothing to do with "breaking in." It's about overwhelming a system so its regular users can't use it.
+
+Attackers use DoS for extortion, sabotage, or distraction while they exploit another vulnerability.
+
+A "regular" DoS attack comes from a single source. It's a flood of requests – sometimes hundreds, thousands, or even millions per second – that can overwhelm your server's ability to respond to anything else.
+
+### Rate Limiting
+
+Rate limiting sets a maximum number of requests within a time window. For example, you might allow each customer to generate five reports per minute.
+
+Once the limit is hit, reject new requests with 429 Too Many Requests and a Retry-After header. If you've ever used an AI provider, you've probably seen these... a lot.
+
+Failing intentionally with an error message is much better than letting the server actually run out of resources and crash.
+
+#### Choosing a Limiter Key
+
+Rate limits are applied based on who is making the request:
+
+- User ID – usually the best option for authenticated endpoints
+- API key – great for machine-to-machine APIs
+- IP address – useful before authentication, but shared networks can cause false positives
+
+### Protecting Auth from Abuse
+
+Login and password-reset routes are unauthenticated and expensive, making them natural brute-force and credential-stuffing targets.
+
+### Throttling Requests
+
+Throttling and rate limiting are often used interchangeably... but when we get super picky about definitions, they're a bit different.
+
+- Rate limiting is a per-client allowance
+- Throttling is a shared processing ceiling for an expensive operation
+
+Throttling is useful when expensive work or a fragile downstream system can saturate under traffic spikes. For example, on Boot.dev we generate preview images for profile pages, but if 1000 users all request a new image at the same time, our image service throttles the requests to avoid becoming overwhelmed.
