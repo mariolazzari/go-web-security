@@ -32,6 +32,7 @@ type Config struct {
 	PawPalAPIKey               string
 	AppOrigin                  string
 	Port                       int
+	TrustedProxyHops           int
 	DatabasePath               string
 	AcornFulfillmentDelay      time.Duration
 	MaxRequestBodyBytes        int64
@@ -40,7 +41,6 @@ type Config struct {
 	ActiveEncryptionKeyVersion string
 	EncryptionKeys             map[string][32]byte
 	DownloadSigningKey         [32]byte
-	TrustedProxyHops           int
 }
 
 type AttackerLabConfig struct {
@@ -87,6 +87,11 @@ func Parse(environment map[string]string, workingDirectory string) (Config, erro
 	if port > 65_535 {
 		return Config{}, errors.New("PORT must be no greater than 65535")
 	}
+	trustedProxyHops, err := parseNonNegativeInteger(valueOrDefault(environment, "TRUST_PROXY_HOPS", "0"), "TRUST_PROXY_HOPS")
+	if err != nil {
+		return Config{}, err
+	}
+
 	appOrigin, err := parseOrigin(valueOrDefault(environment, "APP_ORIGIN", defaultAppOrigin))
 	if err != nil {
 		return Config{}, err
@@ -97,7 +102,7 @@ func Parse(environment map[string]string, workingDirectory string) (Config, erro
 		return Config{}, err
 	}
 
-	activeEncryptionKeyVersion, encryptionKeys, err := parseOptionalEncryptionKeys(environment)
+	activeEncryptionKeyVersion, encryptionKeys, err := parseEncryptionKeys(environment)
 	if err != nil {
 		return Config{}, err
 	}
@@ -107,18 +112,11 @@ func Parse(environment map[string]string, workingDirectory string) (Config, erro
 		databasePath = filepath.Join(workingDirectory, "data", defaultDatabaseFilename)
 	}
 
-	trustedProxyHops, err := parseNonNegativeInteger(
-		valueOrDefault(environment, "TRUST_PROXY_HOPS", "0"),
-		"TRUST_PROXY_HOPS",
-	)
-	if err != nil {
-		return Config{}, err
-	}
-
 	return Config{
 		PawPalAPIKey:               pawPalAPIKey,
 		AppOrigin:                  appOrigin,
 		Port:                       port,
+		TrustedProxyHops:           trustedProxyHops,
 		DatabasePath:               databasePath,
 		AcornFulfillmentDelay:      acornFulfillmentDelay,
 		MaxRequestBodyBytes:        MaxRequestBodyBytes,
@@ -127,7 +125,6 @@ func Parse(environment map[string]string, workingDirectory string) (Config, erro
 		ActiveEncryptionKeyVersion: activeEncryptionKeyVersion,
 		EncryptionKeys:             encryptionKeys,
 		DownloadSigningKey:         downloadSigningKey,
-		TrustedProxyHops:           trustedProxyHops,
 	}, nil
 }
 
@@ -206,21 +203,6 @@ func parseKey(value, name string) ([32]byte, error) {
 		return [32]byte{}, fmt.Errorf("%s must be exactly 64 hexadecimal characters", name)
 	}
 	return [32]byte(decoded), nil
-}
-
-func parseOptionalEncryptionKeys(environment map[string]string) (string, map[string][32]byte, error) {
-	_, hasActiveVersion := environment[activeEncryptionVersionEnv]
-	hasEncryptionKey := false
-	for name := range environment {
-		if strings.HasPrefix(name, encryptionKeyEnvPrefix) {
-			hasEncryptionKey = true
-			break
-		}
-	}
-	if !hasActiveVersion && !hasEncryptionKey {
-		return "", nil, nil
-	}
-	return parseEncryptionKeys(environment)
 }
 
 func parseEncryptionKeys(environment map[string]string) (string, map[string][32]byte, error) {

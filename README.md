@@ -1256,3 +1256,90 @@ Encryption isn't helpful if your encrypted connection is with an attacker! In TL
 - The server proves it controls the matching private key during the TLS handshake
 
 If any check fails, the browser shows a warning or blocks the connection entirely.
+
+## Encrypting Data at Rest
+
+### Encrypting Data at Rest
+
+HTTPS protects data in transit. It does nothing once the data is stored.
+
+If someone steals a database file, uploaded document, or backup, encryption at rest can prevent them from reading it without the key. If you're storing especially sensitive values in a database, like a user's API key or shipping details, consider field-level encryption.
+
+### Authenticated Encryption
+
+AES-GCM is a type of authenticated, symmetric encryption. It provides:
+
+- Confidentiality: The plaintext becomes unreadable ciphertext.
+- Integrity: An authentication tag detects changes to the encrypted value.
+
+## Secure storage
+
+### Encrypting Data at Rest
+
+HTTPS protects data in transit. It does nothing once the data is stored.
+
+If someone steals a database file, uploaded document, or backup, encryption at rest can prevent them from reading it without the key. If you're storing especially sensitive values in a database, like a user's API key or shipping details, consider field-level encryption.
+
+#### Authenticated Encryption
+
+AES-GCM is a type of authenticated, symmetric encryption. It provides:
+
+- Confidentiality: The plaintext becomes unreadable ciphertext.
+- Integrity: An authentication tag detects changes to the encrypted value.
+
+#### Encrypting Data at Rest
+
+HTTPS protects data in transit. It does nothing once the data is stored.
+
+If someone steals a database file, uploaded document, or backup, encryption at rest can prevent them from reading it without the key. If you're storing especially sensitive values in a database, like a user's API key or shipping details, consider field-level encryption.
+
+#### Authenticated Encryption
+
+AES-GCM is a type of authenticated, symmetric encryption. It provides:
+
+- Confidentiality: The plaintext becomes unreadable ciphertext.
+- Integrity: An authentication tag detects changes to the encrypted value.
+
+#### The Encrypted Payload
+
+When you encrypt a value with AES-GCM, it produces three pieces that need to stay together:
+
+The ciphertext, which replaces the plaintext
+
+- A 12-byte nonce, also called an initialization vector (IV)
+- A 16-byte authentication tag, which detects tampering
+
+The nonce and authentication tag aren't secrets, so you can just store them alongside the ciphertext. The 32-byte AES-256 key is the secret.
+
+Every encryption that uses the same key needs a unique nonce. Reusing a GCM nonce can destroy both confidentiality and integrity, so generate a fresh one with crypto/rand each time you encrypt:
+
+```go
+block, err := aes.NewCipher(key[:])
+if err != nil {
+    return err
+}
+aead, err := cipher.NewGCM(block)
+if err != nil {
+    return err
+}
+nonce := make([]byte, aead.NonceSize())
+if _, err := rand.Read(nonce); err != nil {
+    return err
+}
+sealed := aead.Seal(nil, nonce, plaintext, nil)
+```
+
+Go's GCM implementation appends the authentication tag to the ciphertext returned by Seal. Decryption reconstructs that sealed value and calls Open, which returns an error if the key, nonce, ciphertext, or tag is wrong.
+
+The helper should accept byte slices instead of strings so it can later protect JSON, database fields, and binary files without changing cryptographic formats.
+
+### Key Management and Rotation
+
+Encrypted data is only as safe as the key used to encrypt it. But a single unversioned key means replacing it makes every value encrypted with the old key unreadable!
+
+Instead, use a keyring. This isn't as complex as it sounds: start with one key and call it version 1 (v1):
+
+```sh
+DATA_ENCRYPTION_ACTIVE_VERSION=v1
+DATA_ENCRYPTION_KEY_V1=<64 hex characters>
+```
