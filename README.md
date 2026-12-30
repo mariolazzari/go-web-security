@@ -1477,3 +1477,22 @@ A Distributed Denial-of-Service (DDoS) attack is much harder to deal with than a
 - Repeated hits to the same expensive endpoint – report generation, search, or export endpoints called at high frequency
 - Low session completion – high request rate but almost no follow-through actions
 - Requests that skip normal user flow – hitting authenticated endpoints without a prior login sequence
+
+### Bot Detection
+
+Bot detection can reduce automated abuse of application features, but it neither stops every unwanted bot nor absorbs a DDoS flood. These checks only run after traffic reaches your application, and legitimate crawlers, monitors, and API clients can look automated too.
+
+#### Risk Signals
+
+Good detection combines multiple weak signals. Any single signal is noisy – a high request rate could be a bot or a legitimate power user. Multiple signals together are more useful:
+
+- Rate pattern – requests per minute from the same source, burstiness, and timing regularity
+- IP and ASN reputation – known bad actors, cloud provider exit nodes, and residential proxy ranges
+- User agent and header consistency – automated clients often send incomplete or inconsistent headers
+- Behavioral patterns – session completion rate, navigation sequence, timing between actions
+
+### CAPTCHA
+
+A CAPTCHA is an anti-automation challenge for requests that are suspicious but not risky enough to block outright.
+
+A CAPTCHA can reduce automated abuse of a form, but it does not absorb a DoS flood. The request still reaches your infrastructure before the challenge is evaluated.
