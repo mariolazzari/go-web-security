@@ -23,6 +23,7 @@ import (
 	"github.com/bootdotdev/learn-web-security/internal/imagepreview"
 	"github.com/bootdotdev/learn-web-security/internal/integrations/pawpal"
 	"github.com/bootdotdev/learn-web-security/internal/logging"
+	"github.com/bootdotdev/learn-web-security/internal/observability"
 	"github.com/bootdotdev/learn-web-security/internal/orders"
 	"github.com/bootdotdev/learn-web-security/internal/reviews"
 	"github.com/bootdotdev/learn-web-security/internal/storage"
@@ -119,7 +120,32 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 		filepath.Join(options.DataDirectory, "bulk-tax-documents"),
 		options.MaxUploadBytes,
 	)
-	authenticationHandler := newAuthHandler(accountStore, mfaStore, passwordResetStore, renderer, logger, options.AppOrigin)
+
+	failedLoginAlerts := observability.NewAuthAlertThreshold(
+		"failed_logins",
+		3,
+		5*time.Minute,
+		logger,
+	)
+	passwordResetAlerts := observability.NewAuthAlertThreshold(
+		"password_reset_requests",
+		3,
+		10*time.Minute,
+		logger,
+	)
+
+	authenticationHandler := newAuthHandler(
+		accountStore,
+		mfaStore,
+		passwordResetStore,
+		renderer,
+		logger,
+		options.AppOrigin,
+		options.TrustedProxyHops,
+		failedLoginAlerts,
+		passwordResetAlerts,
+	)
+
 	passkeyHandler, err := passkeys.NewHandler(
 		options.AppOrigin,
 		accountStore,
@@ -132,6 +158,7 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 	if err != nil {
 		return nil, err
 	}
+
 	authRateLimitResponse := func(responseWriter http.ResponseWriter, _ *http.Request, _ rateLimitState) {
 		if err := httpx.RespondWithErrorPage(responseWriter, renderer, http.StatusTooManyRequests, "Too Many Requests", "Try again later."); err != nil {
 			http.Error(responseWriter, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
@@ -190,7 +217,7 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 	dynamicMux.Handle("POST /login", parseForm(options.MaxRequestBodyBytes, renderer)(loginIPLimiter(loginAccountLimiter(http.HandlerFunc(authenticationHandler.Login)))))
 	dynamicMux.HandleFunc("GET /login/totp", authenticationHandler.TOTPLoginPage)
 	dynamicMux.Handle("POST /login/totp", parseForm(options.MaxRequestBodyBytes, renderer)(loginIPLimiter(http.HandlerFunc(authenticationHandler.TOTPLogin))))
-	dynamicMux.HandleFunc("POST /login/totp/cancel", authenticationHandler.CancelTOTPLogin)
+	dynamicMux.Handle("POST /login/totp/cancel", http.HandlerFunc(authenticationHandler.CancelTOTPLogin))
 	dynamicMux.HandleFunc("GET /signup", authenticationHandler.SignupPage)
 	dynamicMux.Handle("POST /signup", parseForm(options.MaxRequestBodyBytes, renderer)(http.HandlerFunc(authenticationHandler.Signup)))
 	dynamicMux.HandleFunc("GET /recover-mfa", authenticationHandler.MFARecoveryPage)
@@ -199,7 +226,7 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 	dynamicMux.Handle("POST /password-reset", parseForm(options.MaxRequestBodyBytes, renderer)(passwordResetIPLimiter(passwordResetAccountLimiter(http.HandlerFunc(authenticationHandler.RequestPasswordReset)))))
 	dynamicMux.HandleFunc("GET /password-reset/{token}", authenticationHandler.PasswordResetPage)
 	dynamicMux.Handle("POST /password-reset/{token}", parseForm(options.MaxRequestBodyBytes, renderer)(http.HandlerFunc(authenticationHandler.ResetPassword)))
-	dynamicMux.HandleFunc("POST /logout", authenticationHandler.Logout)
+	dynamicMux.Handle("POST /logout", http.HandlerFunc(authenticationHandler.Logout))
 	dynamicMux.HandleFunc("GET /auth/passkey", passkeyHandler.LoginPage)
 	dynamicMux.HandleFunc("POST /auth/passkey/begin", passkeyHandler.BeginLogin)
 	dynamicMux.HandleFunc("POST /auth/passkey", passkeyHandler.CompleteLogin)
@@ -208,7 +235,6 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 	dynamicMux.HandleFunc("POST /account/passkey/begin", passkeyHandler.BeginRegistration)
 	dynamicMux.HandleFunc("POST /account/passkey/verify", passkeyHandler.CompleteRegistration)
 	dynamicMux.HandleFunc("POST /account/passkey/{id}/delete", passkeyHandler.DeleteCredential)
-	dynamicMux.HandleFunc("GET /account/assistant", assistantHandler.Page)
 	dynamicMux.Handle("POST /account/assistant", parseForm(options.MaxRequestBodyBytes, renderer)(http.HandlerFunc(assistantHandler.Ask)))
 	dynamicMux.Handle("POST /account/email", parseForm(options.MaxRequestBodyBytes, renderer)(http.HandlerFunc(accountHandler.UpdateEmail)))
 	dynamicMux.HandleFunc("GET /account/totp", accountHandler.TOTPPage)
@@ -267,6 +293,22 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 	mainMux.HandleFunc("GET /health", func(responseWriter http.ResponseWriter, _ *http.Request) {
 		httpx.RespondWithJSON(responseWriter, http.StatusOK, map[string]any{"ok": true, "app": "bearly-secure"})
 	})
+
+	mainMux.HandleFunc("GET /.well-known/security.txt", func(responseWriter http.ResponseWriter, _ *http.Request) {
+		expires := time.Now().UTC().Add(180 * 24 * time.Hour).Format(time.RFC3339)
+
+		responseWriter.Header().Set("Content-Type", "text/plain")
+		responseWriter.WriteHeader(http.StatusOK)
+
+		fmt.Fprintf(
+			responseWriter,
+			"Contact: mailto:security@bearlysecure.example\n"+
+				"Policy: https://bearlysecure.example/security-policy\n"+
+				"Expires: %s\n",
+			expires,
+		)
+	})
+
 	staticHandler := newStaticHandler(publicRoot)
 	mainMux.Handle("GET /reset.css", staticHandler)
 	mainMux.Handle("GET /styles.css", staticHandler)
@@ -281,10 +323,12 @@ func New(database *sql.DB, logger *logging.Logger, options Options) (*Applicatio
 
 	handler := applyMiddleware(
 		mainMux,
+		withRequestID,
+		// setNoSniff,
 		cspNonce,
-		securityHeaders,
 		recoverPanics(logger, renderer),
 	)
+
 	return &Application{Handler: handler, publicRoot: publicRoot}, nil
 }
 

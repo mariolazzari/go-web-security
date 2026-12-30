@@ -1496,3 +1496,78 @@ Good detection combines multiple weak signals. Any single signal is noisy – a 
 A CAPTCHA is an anti-automation challenge for requests that are suspicious but not risky enough to block outright.
 
 A CAPTCHA can reduce automated abuse of a form, but it does not absorb a DoS flood. The request still reaches your infrastructure before the challenge is evaluated.
+
+## Observability
+
+### Observability
+
+If you're learning about an attack from your own users (or worse, TechCrunch), you've done something horribly wrong.
+
+Many attacks start with indicators: more failures than normal, odd timings, repeated requests that don't quite look human. Good logs and metrics are how you notice those patterns before too much damage is done.
+
+#### Logs and Metrics
+
+- Logs answer what exactly happened – which user, which IP, which endpoint, what outcome. They're queryable records you can search during an investigation.
+- Metrics answer how often something is happening and whether it's normal. They're aggregated counts and rates that you can graph and alert on.
+
+A useful security log entry includes enough context to reconstruct what happened without exposing sensitive data. It should include things like:
+
+- timestamp
+- endpoint or action
+- outcome
+- user ID (not email)
+- source IP
+- request ID
+
+It should exclude or redact:
+
+- passwords
+- tokens
+- full request bodies
+- any other PII you don't need for the investigation
+
+#### Suspicious Patterns
+
+A single failed login is no big deal, but 3,821 failed logins from the same IP in a single minute are likely a sign of a brute-force attack:
+
+```sh
+2024-05-10T09:12:01Z login_attempt outcome=failure userId=null ip=203.0.113.10
+2024-05-10T09:12:03Z login_attempt outcome=failure userId=null ip=203.0.113.10
+2024-05-10T09:12:05Z login_attempt outcome=failure userId=null ip=203.0.113.10
+2024-05-10T09:12:07Z login_attempt outcome=failure userId=null ip=203.0.113.10
+```
+
+### Alerts
+
+Alerts tell you when a monitored condition needs attention. They can come from metrics, logs, or other events. For example, you might want a Slack bot to ping your on-call engineer(s) when:
+
+- Your login failure rate exceeds 5% for more than 5 minutes
+- Your password reset endpoint is called 10 times in a single minute
+- Your "export all contacts" handler receives more than 3 invalid-password attempts in 30 minutes
+
+When an alert fires, the on-call engineer needs to actually know what to do. They should have documentation or tools that help them:
+
+- Meaning – one sentence explaining the condition
+- First steps – check this dashboard, run this query, look at this log
+- Common causes – deployment just went out, database connection pool exhausted, third-party API down
+- Escalation – who to contact if the first responder can't resolve it
+
+### Responsible Disclosure
+
+Sometimes the person who finds a vulnerability in your system is not an attacker. It might be a security researcher, an employee, or just someone who wants to make a responsible disclosure.
+
+How you handle that report will determine whether you fix the issue quietly or your boss hears about it through an X post.
+
+#### Publish a Security Policy
+
+If someone finds a bug in your application, they need an easy way to tell you. RFC 9116 standardizes a security.txt file served at /.well-known/security.txt, something like:
+
+Contact: mailto:security@example.com
+Policy: https://example.com/security-policy
+Expires: 2027-02-06T00:00:00.000Z
+
+Contact and Expires are required. Policy is optional, but useful when you publish disclosure guidance. The Expires field marks when the document becomes stale, and RFC 9116 recommends setting it less than a year in the future. Update it before then! Without security.txt, researchers are left digging around your (probably terrible) marketing website for a contact form.
+
+### Damage Control
+
+When an incident is active, the first thing to do is limit the damage fast. You don't need a perfect explanation, you don't need to figure out who's to blame, and you don't need to opine about how this could have been avoided. Just stop the bleeding.

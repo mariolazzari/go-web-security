@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"unicode/utf8"
+	"uuid"
 
 	"github.com/bootdotdev/learn-web-security/internal/accounts"
 	"github.com/bootdotdev/learn-web-security/internal/auth/mfa"
@@ -15,12 +16,11 @@ import (
 	"github.com/bootdotdev/learn-web-security/internal/botdetection"
 	"github.com/bootdotdev/learn-web-security/internal/httpx"
 	"github.com/bootdotdev/learn-web-security/internal/logging"
+	"github.com/bootdotdev/learn-web-security/internal/observability"
 	"github.com/bootdotdev/learn-web-security/internal/templates"
 )
 
-const (
-	minimumPasswordLength = 8
-)
+const minimumPasswordLength = 8
 
 type authPage struct {
 	templates.Page
@@ -29,22 +29,38 @@ type authPage struct {
 }
 
 type authHandler struct {
-	accounts       *accounts.Store
-	renderer       *templates.Renderer
-	logger         *logging.Logger
-	mfa            *mfa.Store
-	passwordResets *passwordreset.Store
-	appOrigin      string
+	accounts            *accounts.Store
+	renderer            *templates.Renderer
+	logger              *logging.Logger
+	mfa                 *mfa.Store
+	passwordResets      *passwordreset.Store
+	appOrigin           string
+	trustedProxyHops    int
+	failedLoginAlerts   *observability.AuthAlertThreshold
+	passwordResetAlerts *observability.AuthAlertThreshold
 }
 
-func newAuthHandler(accountStore *accounts.Store, mfaStore *mfa.Store, passwordResetStore *passwordreset.Store, renderer *templates.Renderer, logger *logging.Logger, appOrigin string) *authHandler {
+func newAuthHandler(
+	accountStore *accounts.Store,
+	mfaStore *mfa.Store,
+	passwordResetStore *passwordreset.Store,
+	renderer *templates.Renderer,
+	logger *logging.Logger,
+	appOrigin string,
+	trustedProxyHops int,
+	failedLoginAlerts *observability.AuthAlertThreshold,
+	passwordResetAlerts *observability.AuthAlertThreshold,
+) *authHandler {
 	return &authHandler{
-		accounts:       accountStore,
-		renderer:       renderer,
-		logger:         logger,
-		mfa:            mfaStore,
-		passwordResets: passwordResetStore,
-		appOrigin:      appOrigin,
+		accounts:            accountStore,
+		renderer:            renderer,
+		logger:              logger,
+		mfa:                 mfaStore,
+		passwordResets:      passwordResetStore,
+		appOrigin:           appOrigin,
+		trustedProxyHops:    trustedProxyHops,
+		failedLoginAlerts:   failedLoginAlerts,
+		passwordResetAlerts: passwordResetAlerts,
 	}
 }
 
@@ -90,6 +106,8 @@ func (handler *authHandler) Login(responseWriter http.ResponseWriter, request *h
 			"failureReason": loginFailureReason(found),
 			"returnTo":      returnTo,
 		})
+		handler.recordAuthAlert(request, handler.failedLoginAlerts, nullableUserID(user, found))
+
 		if err := handler.renderLogin(responseWriter, http.StatusUnauthorized, "Invalid email or password", returnTo); err != nil {
 			handler.internalError(responseWriter, request, err)
 		}
@@ -307,8 +325,49 @@ func (handler *authHandler) internalError(responseWriter http.ResponseWriter, re
 	}
 }
 
-func (handler *authHandler) logAuthenticationEvent(_ *http.Request, eventName string, fields map[string]any) {
-	_ = handler.logger.Event(eventName, fields)
+func (handler *authHandler) logAuthenticationEvent(
+	request *http.Request,
+	eventName string,
+	fields map[string]any,
+) {
+	eventFields := make(map[string]any, len(fields)+4)
+
+	for key, value := range fields {
+		eventFields[key] = value
+	}
+
+	requestID, _ := request.Context().Value(requestIDContextKey{}).(uuid.UUID)
+
+	eventFields["requestId"] = requestID.String()
+	eventFields["sourceIp"] = clientIPKeyWithTrustedProxies(handler.trustedProxyHops)(request)
+
+	userID, exists := fields["userId"]
+	if !exists {
+		userID = nil
+	}
+	eventFields["userId"] = userID
+
+	outcome := "failure"
+	if success, ok := fields["success"].(bool); ok && success {
+		outcome = "success"
+	}
+	eventFields["outcome"] = outcome
+
+	_ = handler.logger.Event(eventName, eventFields)
+}
+
+func (handler *authHandler) recordAuthAlert(
+	request *http.Request,
+	tracker *observability.AuthAlertThreshold,
+	userID any,
+) {
+	requestID, _ := request.Context().Value(requestIDContextKey{}).(uuid.UUID)
+
+	tracker.Record(
+		requestID,
+		clientIPKeyWithTrustedProxies(handler.trustedProxyHops)(request),
+		userID,
+	)
 }
 
 func safeReturnTo(value string) string {
